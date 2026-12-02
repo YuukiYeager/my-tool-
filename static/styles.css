@@ -2467,6 +2467,24 @@ body.modal-open {
     padding: 24px 14px;
   }
 
+  .ocr-controls-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ocr-controls-row .btn {
+    width: 100%;
+    padding: 8px 4px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    justify-content: center;
+  }
+
+  #ocrClearImgBtn {
+    grid-column: 1 / -1;
+  }
+
   /* Prevent iOS Safari zoom-in on form focus */
   .input,
   select.input,
