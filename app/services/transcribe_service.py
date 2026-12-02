@@ -109,6 +109,106 @@ def _audio_rms(raw_pcm: bytes) -> float:
     return math.sqrt(mean_sq)
 
 
+AUDIO_COMPRESS_PRESETS = {
+    "light": {"bitrate": "96k", "channels": "1", "rate": "44100", "label": "Jernih (96 kbps)"},
+    "voice": {"bitrate": "48k", "channels": "1", "rate": "24000", "label": "Hemat Suara Kuliah (48 kbps)"},
+    "tiny": {"bitrate": "24k", "channels": "1", "rate": "16000", "label": "Super Kecil (24 kbps)"},
+}
+
+
+def compress_audio_file(
+    audio_bytes: bytes,
+    filename: str = "recording.mp3",
+    level: str = "voice",
+    enhance_voice: bool = True,
+) -> tuple[bytes, dict]:
+    """Compress an audio recording into compact MP3 with optional vocal boost & noise reduction."""
+    if not audio_bytes:
+        raise ValueError("File audio kosong.")
+    if len(audio_bytes) > 100 * 1024 * 1024:
+        raise ValueError("Ukuran file audio maksimal 100 MB.")
+
+    ffmpeg_exe = get_ffmpeg_path()
+    if not ffmpeg_exe:
+        raise ValueError("FFmpeg tidak tersedia di server untuk mengompresi audio.")
+
+    preset_key = level if level in AUDIO_COMPRESS_PRESETS else "voice"
+    preset = AUDIO_COMPRESS_PRESETS[preset_key]
+    original_size = len(audio_bytes)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mytool_acomp_"))
+
+    try:
+        ext = Path(filename).suffix.lower() or ".mp3"
+        src_path = tmp_dir / f"input{ext}"
+        src_path.write_bytes(audio_bytes)
+        dst_path = tmp_dir / "compressed.mp3"
+
+        success = False
+        if enhance_voice:
+            for af in VOCAL_BOOST_FILTERS:
+                cmd = [
+                    ffmpeg_exe,
+                    "-y",
+                    "-i",
+                    str(src_path),
+                    "-af",
+                    af,
+                    "-vn",
+                    "-ac",
+                    preset["channels"],
+                    "-ar",
+                    preset["rate"],
+                    "-c:a",
+                    "libmp3lame",
+                    "-b:a",
+                    preset["bitrate"],
+                    str(dst_path),
+                ]
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                if proc.returncode == 0 and dst_path.exists() and dst_path.stat().st_size > 128:
+                    success = True
+                    break
+
+        if not success:
+            cmd = [
+                ffmpeg_exe,
+                "-y",
+                "-i",
+                str(src_path),
+                "-vn",
+                "-ac",
+                preset["channels"],
+                "-ar",
+                preset["rate"],
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                preset["bitrate"],
+                str(dst_path),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if proc.returncode != 0 or not dst_path.exists() or dst_path.stat().st_size <= 128:
+                raise ValueError("Gagal mengompresi file audio. Pastikan format file valid (MP3/M4A/WAV/OGG/WebM).")
+
+        compressed_bytes = dst_path.read_bytes()
+        compressed_size = len(compressed_bytes)
+        saved_bytes = max(0, original_size - compressed_size)
+        saved_percent = round((saved_bytes / original_size) * 100, 1) if original_size > 0 else 0.0
+
+        stats = {
+            "original_size": original_size,
+            "compressed_size": compressed_size,
+            "saved_bytes": saved_bytes,
+            "saved_percent": saved_percent,
+            "level": preset_key,
+            "bitrate": preset["bitrate"],
+            "enhanced": enhance_voice,
+        }
+        return compressed_bytes, stats
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def transcribe_audio_file(
     audio_bytes: bytes,
     filename: str = "recording.wav",

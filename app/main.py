@@ -32,7 +32,7 @@ from app.services.pdf_service import (
     split_pdf,
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
-from app.services.transcribe_service import transcribe_audio_file
+from app.services.transcribe_service import compress_audio_file, transcribe_audio_file
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -415,3 +415,35 @@ async def api_transcribe_audio(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/audio/compress")
+async def api_audio_compress(
+    file: UploadFile = File(...),
+    level: str = Form("voice"),
+    enhance_voice: bool = Form(True),
+) -> Response:
+    content = await file.read()
+    try:
+        compressed, stats = await run_in_threadpool(
+            compress_audio_file,
+            content,
+            file.filename or "recording.mp3",
+            level,
+            enhance_voice,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "audio").stem
+    return Response(
+        content=compressed,
+        media_type="audio/mpeg",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-hemat.mp3"),
+            "X-Original-Size": str(stats["original_size"]),
+            "X-Compressed-Size": str(stats["compressed_size"]),
+            "X-Saved-Percent": str(stats["saved_percent"]),
+            "X-Bitrate": stats["bitrate"],
+        },
+    )

@@ -175,10 +175,10 @@
               <h4>QR Code Generator</h4>
               <p>Buat QR Code PNG resolusi tinggi untuk link kuesioner skripsi, form, atau materi.</p>
             </article>
-            <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic">
+            <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic kompres audio perkecil mp3 m4a wav">
               <div class="tool-card-icon accent-rose">🎙️</div>
-              <h4>Rekam &amp; Transkrip Kuliah</h4>
-              <p>Rekam suara dosen di kelas &amp; ubah otomatis menjadi teks real-time atau dari file audio.</p>
+              <h4>Rekam, Transkrip &amp; Kompres Audio</h4>
+              <p>Rekam suara dosen &amp; ubah jadi teks otomatis (live + tangkap suara pelan) serta perkecil ukuran rekaman audio.</p>
             </article>
             <article class="tool-card" data-jump="citation" data-keywords="sitasi daftar pustaka bibliography apa ieee mla chicago skripsi makalah">
               <div class="tool-card-icon accent-indigo">📚</div>
@@ -734,16 +734,16 @@
         <section id="panel-lecture-recorder" class="tool-panel">
           <div class="panel-header">
             <div>
-              <h2>🎙️ Rekam &amp; Transkrip Kuliah (Speech-to-Text)</h2>
-              <p class="muted">Rekam penjelasan dosen secara langsung dan ubah otomatis menjadi teks <em>real-time</em>, atau unggah file rekaman HP (MP3/M4A/WAV/WebM).</p>
+              <h2>🎙️ Rekam, Transkrip Kuliah &amp; Kompres Audio</h2>
+              <p class="muted">Satu tombol pintar: langsung tangkap ucapan cepat secara <em>live</em> sekaligus otomatis mengangkat &amp; mentranskrip suara pelan, plus kompres ukuran file rekaman audio HP Anda.</p>
             </div>
           </div>
 
           <div class="card">
-            <div class="two-col-tight">
+            <div class="three-col">
               <div class="form-group" style="margin-top: 0;">
                 <label class="field-label" for="recTitleInput">Mata Kuliah / Judul Pertemuan</label>
-                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pertemuan 6" />
+                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pert. 6" />
               </div>
               <div class="form-group" style="margin-top: 0;">
                 <label class="field-label" for="recLangSelect">Bahasa Dosen</label>
@@ -754,23 +754,13 @@
                   <option value="ms-MY">🇲🇾 Bahasa Melayu</option>
                 </select>
               </div>
-            </div>
-
-            <div class="two-col-tight" style="margin-top: 12px;">
               <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="recModeSelect">Mode Transkrip</label>
-                <select id="recModeSelect" class="input">
-                  <option value="live">⚡ Live Instan (Auto-Refresh Anti-Lag — Cepat)</option>
-                  <option value="boosted">🔊 Suara Pelan / Kelas Jauh (Boost Ganda per 15 dtk)</option>
-                </select>
-              </div>
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="recBoostSelect">Penguat Suara Mikrofon (Vocal Boost)</label>
+                <label class="field-label" for="recBoostSelect">Sensitivitas Suara Pelan</label>
                 <select id="recBoostSelect" class="input">
-                  <option value="1.5">1.5x — Suara Normal / Dekat Mic</option>
-                  <option value="3.0" selected>3.0x — Kelas Standar (Rekomendasi)</option>
-                  <option value="5.0">5.0x — Suara Pelan / Duduk di Belakang</option>
-                  <option value="7.0">7.0x — Sangat Pelan / Ruangan Besar</option>
+                  <option value="2.0">2x — Dekat Mikrofon</option>
+                  <option value="4.0">4x — Kelas Standar</option>
+                  <option value="5.5" selected>5.5x — Otomatis Suara Pelan (Rekomendasi)</option>
+                  <option value="7.5">7.5x — Maksimal / Ruangan Sangat Besar</option>
                 </select>
               </div>
             </div>
@@ -803,9 +793,10 @@
 
               <div id="recAudioWrap" class="rec-audio-wrap hidden">
                 <audio id="recAudioPlayer" controls></audio>
-                <div class="inline-btns">
-                  <a id="recAudioDownload" class="btn btn-secondary btn-sm" download="rekaman-kuliah.webm">⬇️ Unduh Audio</a>
-                  <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🤖 Transkrip Ulang via Server</button>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <a id="recAudioDownload" class="btn btn-secondary btn-sm" download="rekaman-kuliah.webm">⬇️ Audio Asli</a>
+                  <button id="recCompressRecordedBtn" type="button" class="btn btn-secondary btn-sm">🗜️ Kompres MP3 Hemat</button>
+                  <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🤖 Transkrip Ulang (35x Boost)</button>
                 </div>
               </div>
             </div>
@@ -827,7 +818,7 @@
 
             <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Ucapan dosen akan langsung muncul otomatis di sini saat Anda klik 'Mulai Rekam & Transkrip' (Anda juga bisa mengeditnya langsung)..."></textarea>
             <div id="recBrowserHint" class="muted tiny" style="margin-top: 8px;">
-              💡 <strong>Tips Akurasi Maksimal:</strong> Mode <em>Live Instan</em> kini otomatis me-refresh mesin tiap ±38 detik agar tidak melambat saat kuliah panjang. Jika dosen duduk jauh / bersuara sangat pelan, pindah ke mode <strong>"🔊 Suara Pelan / Kelas Jauh"</strong> + Penguat <strong>5.0x–7.0x</strong> agar suara pelan tetap terangkat &amp; terbaca jelas!
+              💡 <strong>Mesin Hybrid Otomatis Aktif:</strong> Menangkap ucapan cepat secara <em>live</em> (anti-lag) sekaligus otomatis mengangkat segmen suara pelan dengan penguat ganda (Web Audio + FFmpeg 35x) tanpa perlu ganti mode!
             </div>
           </div>
 
@@ -835,25 +826,55 @@
             <!-- Upload audio file transcription -->
             <div class="card">
               <h3>📂 Transkrip dari File Rekaman HP</h3>
-              <p class="muted small">Sudah rekam dosen pakai HP? Unggah file <strong>MP3, M4A, WAV, OGG, atau WebM</strong> (maks. 50 MB) untuk diubah jadi teks bertimestamp.</p>
+              <p class="muted small">Unggah rekaman HP (<strong>MP3, M4A, WAV, OGG, WebM</strong>) — otomatis dikuatkan vokalnya hingga 35x lalu diubah jadi teks bertimestamp.</p>
 
               <div id="audioUploadDropzone" class="dropzone compact" tabindex="0">
                 <input id="audioUploadInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden />
                 <div class="dropzone-title">Klik atau seret file rekaman audio</div>
-                <div id="audioUploadLabel" class="dropzone-sub">MP3, M4A, WAV, OGG, WebM</div>
+                <div id="audioUploadLabel" class="dropzone-sub">MP3, M4A, WAV, OGG, WebM (maks. 50 MB)</div>
               </div>
 
               <button id="audioTranscribeBtn" type="button" class="btn btn-primary full" disabled>📝 Ubah Rekaman Jadi Teks</button>
             </div>
 
-            <!-- Saved lecture notes history -->
+            <!-- Compress & Enhance Audio File -->
             <div class="card">
-              <div class="section-head">
-                <h3>📚 Riwayat Catatan Kuliah (<span id="savedNotesCount">0</span>)</h3>
-                <button id="clearSavedNotesBtn" type="button" class="btn btn-ghost btn-sm">Hapus Semua</button>
+              <h3>🗜️ Kompres &amp; Perkecil Ukuran Audio</h3>
+              <p class="muted small">Perkecil file rekaman HP yang besar hingga <strong>70–90%</strong> jadi MP3 ringan (cocok simpan 1 semester atau kirim ke WA/LMS).</p>
+
+              <div id="audioCompDropzone" class="dropzone compact" tabindex="0">
+                <input id="audioCompInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac,.flac" hidden />
+                <div class="dropzone-title">Klik atau seret file audio untuk dikompres</div>
+                <div id="audioCompLabel" class="dropzone-sub">MP3, M4A, WAV, WebM, OGG, FLAC (maks. 100 MB)</div>
               </div>
-              <div id="savedNotesList" class="saved-list"></div>
+
+              <div class="form-group" style="margin-top: 10px;">
+                <label class="field-label" for="audioCompLevelSelect">Ukuran &amp; Kualitas Kompresi</label>
+                <select id="audioCompLevelSelect" class="input">
+                  <option value="voice" selected>Hemat Suara Kuliah — 48 kbps Mono (Rekomendasi, hemat ~80%)</option>
+                  <option value="tiny">Super Kecil — 24 kbps Mono (Paling mungil untuk WA / LMS)</option>
+                  <option value="light">Jernih — 96 kbps (Untuk musik / podcast / arsip HD)</option>
+                </select>
+              </div>
+
+              <label class="rec-check" style="margin-left: 0; margin-top: 10px;">
+                <input id="audioCompEnhanceCheck" type="checkbox" checked />
+                <span>✨ Sekalian jernihkan noise &amp; kuatkan suara pelan</span>
+              </label>
+
+              <div id="audioCompResultBox" class="result-banner hidden"></div>
+
+              <button id="audioCompSubmitBtn" type="button" class="btn btn-primary full" disabled>🗜️ Kompres &amp; Unduh MP3</button>
             </div>
+          </div>
+
+          <!-- Saved lecture notes history -->
+          <div class="card" style="margin-top: 18px;">
+            <div class="section-head">
+              <h3>📚 Riwayat Catatan Kuliah (<span id="savedNotesCount">0</span>)</h3>
+              <button id="clearSavedNotesBtn" type="button" class="btn btn-ghost btn-sm">Hapus Semua</button>
+            </div>
+            <div id="savedNotesList" class="saved-list"></div>
           </div>
         </section>
 

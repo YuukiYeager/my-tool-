@@ -303,3 +303,31 @@ def test_transcribe_audio_rejects_empty_and_handles_silent_wav() -> None:
     assert body["language"] == "id-ID"
     assert body["duration_seconds"] >= 0.9
     assert body["full_text"] == ""
+
+
+def test_audio_compress_reduces_wav_to_compact_mp3() -> None:
+    import math
+    import struct
+    import wave
+
+    # Generate a 3-second PCM WAV (~96 KB uncompressed)
+    buf = io.BytesIO()
+    sr_rate = 16000
+    samples = [int(6000 * math.sin(2 * math.pi * 440 * i / sr_rate)) for i in range(sr_rate * 3)]
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(samples), *samples))
+    wav_bytes = buf.getvalue()
+
+    res = _request(
+        "POST",
+        "/api/audio/compress",
+        files={"file": ("kuliah.wav", wav_bytes, "audio/wav")},
+        data={"level": "voice", "enhance_voice": "true"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+    assert len(res.content) < len(wav_bytes)
+    assert float(res.headers["x-saved-percent"]) > 50.0
