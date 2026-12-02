@@ -267,4 +267,11 @@ def test_arabic_text_optimization_and_pdf_image_preview() -> None:
 def test_vercel_entrypoint_imports_cleanly() -> None:
     from api.index import app as vercel_app
 
-    assert vercel_app is app
+    async def _check() -> httpx.Response:
+        transport = httpx.ASGITransport(app=vercel_app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            return await client.get("/api/index.py")
+
+    res = asyncio.run(_check())
+    assert res.status_code == 200
+    assert "MyTool" in res.text

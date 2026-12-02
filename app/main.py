@@ -35,6 +35,10 @@ from app.services.photo_service import download_photos_zip, fetch_single_photo, 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+if not STATIC_DIR.exists():
+    alt_static = Path.cwd() / "static"
+    if alt_static.exists():
+        STATIC_DIR = alt_static
 
 app = FastAPI(
     title="MyTool — Student Utility Hub",
