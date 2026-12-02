@@ -2058,6 +2058,22 @@ body.modal-open {
 .toast.error { border-left-color: var(--danger); }
 
 .mobile-only { display: none; }
+.mobile-brand-btn {
+  display: none;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6366f1, #06b6d4);
+  color: #fff;
+  font-size: 1.1rem;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.32);
+  transition: transform 0.12s ease;
+}
+.mobile-brand-btn:active { transform: scale(0.94); }
 .sidebar-overlay { display: none; }
 
 /* ==================== UNIFIED RESPONSIVE BREAKPOINTS (TABLET -> PHONE -> SMALL PHONE) ==================== */
@@ -2148,6 +2164,15 @@ body.modal-open {
 
 /* Smartphones (<= 720px): non-sticky safe-area topbar, 2-col app grid, touch-friendly forms */
 @media (max-width: 720px) {
+  /* Bottom navbar handles menu navigation on phones; swap topbar hamburger for the MyTool logo */
+  #openSidebarBtn {
+    display: none;
+  }
+
+  .mobile-brand-btn {
+    display: grid;
+  }
+
   .topbar {
     position: relative;
     top: auto;
