@@ -2864,7 +2864,7 @@ body.modal-open {
 
 .scroll-top-btn {
   position: fixed;
-  right: 16px;
+  right: 22px;
   bottom: 22px;
   z-index: 26;
   width: 40px;
@@ -2872,18 +2872,18 @@ body.modal-open {
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: var(--text);
-  font-size: 1.05rem;
-  font-weight: 800;
-  line-height: 1;
   display: grid;
   place-items: center;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   opacity: 0;
   pointer-events: none;
   transform: translateY(10px) scale(0.9);
-  transition: opacity 0.22s ease, transform 0.22s ease, bottom 0.28s ease, border-color 0.15s ease, background 0.15s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease, bottom 0.28s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -2895,6 +2895,7 @@ body.modal-open {
 
 .scroll-top-btn:hover {
   border-color: var(--primary);
+  color: var(--primary);
   background: var(--bg-hover);
 }
 
@@ -2974,14 +2975,26 @@ body.sidebar-open .scroll-top-btn {
     transform: scale(0.94);
   }
 
-  /* keep content & toasts clear of the floating bar */
+  /* Centered compact pill arrow right above the bottom navbar */
   .scroll-top-btn {
-    right: 14px;
-    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    right: auto;
+    width: 46px;
+    height: 32px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 10px) scale(0.9);
+  }
+
+  .scroll-top-btn.is-visible {
+    transform: translate(-50%, 0) scale(1);
+  }
+
+  .scroll-top-btn:active {
+    transform: translate(-50%, 0) scale(0.92);
   }
 
   .bottom-nav.is-hidden ~ .scroll-top-btn {
-    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   .content {
