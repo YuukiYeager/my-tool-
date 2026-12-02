@@ -408,7 +408,7 @@ async def api_transcribe_audio(
             content,
             file.filename or "recording.wav",
             language,
-            14,
+            18,
             boost_audio,
             timestamp_offset,
             include_timestamps,
@@ -445,5 +445,6 @@ async def api_audio_compress(
             "X-Compressed-Size": str(stats["compressed_size"]),
             "X-Saved-Percent": str(stats["saved_percent"]),
             "X-Bitrate": stats["bitrate"],
+            "X-Enhanced": "1" if stats.get("enhanced") else "0",
         },
     )

@@ -2115,32 +2115,61 @@ function initLectureRecorder() {
   transcribeRecBtn.addEventListener("click", transcribeRecordedSegments);
 
   // Server transcription helper for uploaded phone audio files
-  async function sendAudioToServer(audioFile, btnEl, defaultLabel) {
+  async function sendAudioToServer(audioFile, btnEl, defaultLabel, resultBannerEl = null) {
     const fd = new FormData();
     fd.append("file", audioFile);
     fd.append("language", langSelect.value);
     fd.append("boost_audio", "true");
     fd.append("include_timestamps", tsCheck.checked ? "true" : "false");
+
+    const startedAt = Date.now();
     btnEl.disabled = true;
-    btnEl.textContent = "⏳ Menguatkan suara & mentranskrip...";
+    btnEl.textContent = "⏳ Membersihkan noise & mentranskrip... (0d)";
+    if (resultBannerEl) {
+      resultBannerEl.classList.add("hidden");
+      resultBannerEl.classList.remove("error");
+    }
+    const tickId = setInterval(() => {
+      const sec = Math.floor((Date.now() - startedAt) / 1000);
+      btnEl.textContent = `⏳ Membersihkan noise & mentranskrip... (${sec}d)`;
+    }, 1000);
+
     try {
       const res = await fetch("/api/transcribe/audio", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
       const data = await res.json();
+      const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
       if (!data.full_text) {
-        showToast("Tidak ada suara bicara yang terdeteksi jelas di rekaman ini.", "error");
+        const msg = "Tidak ada suara bicara yang terdeteksi jelas di rekaman ini.";
+        if (resultBannerEl) {
+          resultBannerEl.textContent = `⚠️ ${msg}`;
+          resultBannerEl.classList.add("error");
+          resultBannerEl.classList.remove("hidden");
+        }
+        showToast(msg, "error");
         return;
       }
       const sep = transcriptArea.value.trim() ? "\n\n" : "";
       transcriptArea.value += `${sep}${data.full_text}`;
       updateWordStats();
+      if (resultBannerEl) {
+        resultBannerEl.innerHTML = `✅ Selesai dalam <strong>${elapsedSec}d</strong> • Durasi <strong>${escapeHtml(data.duration_string)}</strong> • <strong>${data.word_count} kata</strong>${data.boost_applied ? " • Isolasi Suara Aktif" : ""}`;
+        resultBannerEl.classList.remove("hidden");
+      }
+      transcriptArea.scrollIntoView({ behavior: "smooth", block: "center" });
       showToast(
-        `Transkrip selesai (${data.duration_string}, ${data.word_count} kata${data.boost_applied ? " • Auto-Leveler Aktif" : ""})!`,
+        `Transkrip selesai dalam ${elapsedSec}d (${data.duration_string}, ${data.word_count} kata)!`,
         "success"
       );
     } catch (err) {
+      if (resultBannerEl) {
+        resultBannerEl.textContent = `❌ ${err.message}`;
+        resultBannerEl.classList.add("error");
+        resultBannerEl.classList.remove("hidden");
+      }
       showToast(err.message, "error");
     } finally {
+      clearInterval(tickId);
       btnEl.disabled = false;
       btnEl.textContent = defaultLabel;
     }
@@ -2152,8 +2181,19 @@ function initLectureRecorder() {
     fd.append("file", audioFile);
     fd.append("level", level);
     fd.append("enhance_voice", enhanceVoice ? "true" : "false");
+
+    const startedAt = Date.now();
     btnEl.disabled = true;
-    btnEl.textContent = "⏳ Mengompresi audio...";
+    btnEl.textContent = "⏳ Mengompresi audio... (0d)";
+    if (resultBannerEl) {
+      resultBannerEl.classList.add("hidden");
+      resultBannerEl.classList.remove("error");
+    }
+    const tickId = setInterval(() => {
+      const sec = Math.floor((Date.now() - startedAt) / 1000);
+      btnEl.textContent = `⏳ Mengompresi audio... (${sec}d)`;
+    }, 1000);
+
     try {
       const res = await fetch("/api/audio/compress", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
@@ -2163,17 +2203,24 @@ function initLectureRecorder() {
       const bitrate = res.headers.get("X-Bitrate") || "48k";
       const fname = filenameFromDisposition(res.headers.get("Content-Disposition"), "audio-hemat.mp3");
       const blob = await res.blob();
+      const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
       triggerDownload(blob, fname);
 
-      const summaryHtml = `✅ Audio dikompres (${bitrate} MP3): <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>)`;
+      const summaryHtml = `✅ Selesai dalam <strong>${elapsedSec}d</strong> (${bitrate} MP3): <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>)`;
       if (resultBannerEl) {
         resultBannerEl.innerHTML = summaryHtml;
         resultBannerEl.classList.remove("hidden");
       }
-      showToast(`Audio berhasil dikompres (${formatBytes(orig)} → ${formatBytes(comp || blob.size)}, hemat ${saved}%)!`, "success");
+      showToast(`Audio berhasil dikompres dalam ${elapsedSec}d (${formatBytes(orig)} → ${formatBytes(comp || blob.size)}, hemat ${saved}%)!`, "success");
     } catch (err) {
+      if (resultBannerEl) {
+        resultBannerEl.textContent = `❌ ${err.message}`;
+        resultBannerEl.classList.add("error");
+        resultBannerEl.classList.remove("hidden");
+      }
       showToast(err.message, "error");
     } finally {
+      clearInterval(tickId);
       btnEl.disabled = false;
       btnEl.textContent = defaultLabel;
     }
@@ -2183,7 +2230,7 @@ function initLectureRecorder() {
     if (!lastAudioBlob) return;
     const safeTitle = (titleInput.value.trim() || "rekaman-kuliah").replace(/[^a-zA-Z0-9_-]+/g, "-");
     const f = new File([lastAudioBlob], `${safeTitle}.webm`, { type: lastAudioBlob.type || "audio/webm" });
-    await compressAudioRequest(f, "voice", true, compressRecBtn, "🗜️ Kompres MP3 Hemat");
+    await compressAudioRequest(f, "voice", true, compressRecBtn, "✨ Audio Bersih + Kompres MP3");
   });
 
   // Upload Audio Compressor Card
@@ -2198,6 +2245,7 @@ function initLectureRecorder() {
     $("#audioCompLabel").textContent = `🎵 ${f.name} (${formatBytes(f.size)})`;
     audioCompSubmitBtn.disabled = false;
     audioCompResultBox.classList.add("hidden");
+    audioCompResultBox.classList.remove("error");
   });
 
   audioCompSubmitBtn.addEventListener("click", async () => {
@@ -2215,16 +2263,19 @@ function initLectureRecorder() {
   // Upload audio file dropzone
   let uploadedAudioFile = null;
   const audioTranscribeBtn = $("#audioTranscribeBtn");
+  const audioUploadResultBox = $("#audioUploadResultBox");
   bindDropzone($("#audioUploadDropzone"), $("#audioUploadInput"), (files) => {
     const f = files[0];
     if (!f) return;
     uploadedAudioFile = f;
     $("#audioUploadLabel").textContent = `🎵 ${f.name} (${formatBytes(f.size)})`;
     audioTranscribeBtn.disabled = false;
+    audioUploadResultBox.classList.add("hidden");
+    audioUploadResultBox.classList.remove("error");
   });
   audioTranscribeBtn.addEventListener("click", async () => {
     if (!uploadedAudioFile) return;
-    await sendAudioToServer(uploadedAudioFile, audioTranscribeBtn, "📝 Ubah Rekaman Jadi Teks");
+    await sendAudioToServer(uploadedAudioFile, audioTranscribeBtn, "📝 Ubah Rekaman Jadi Teks", audioUploadResultBox);
   });
 
   // Export & Copy actions

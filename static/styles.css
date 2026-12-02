@@ -697,6 +697,11 @@ body {
   font-size: 0.9rem;
 }
 
+.result-banner.error {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.38);
+}
+
 .info-note {
   margin-top: 12px;
   padding: 10px 14px;

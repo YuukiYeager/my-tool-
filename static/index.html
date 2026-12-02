@@ -828,13 +828,15 @@
             <!-- Upload audio file transcription -->
             <div class="card">
               <h3>📂 Transkrip dari File Rekaman HP</h3>
-              <p class="muted small">Unggah rekaman HP (<strong>MP3, M4A, WAV, OGG, WebM</strong>) — otomatis dikuatkan vokalnya hingga 35x lalu diubah jadi teks bertimestamp.</p>
+              <p class="muted small">Unggah rekaman HP (<strong>MP3, M4A, WAV, OGG, WebM</strong>) — otomatis dibersihkan noisenya lalu ditranskrip cepat secara paralel.</p>
 
               <div id="audioUploadDropzone" class="dropzone compact" tabindex="0">
                 <input id="audioUploadInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden />
                 <div class="dropzone-title">Klik atau seret file rekaman audio</div>
                 <div id="audioUploadLabel" class="dropzone-sub">MP3, M4A, WAV, OGG, WebM (maks. 50 MB)</div>
               </div>
+
+              <div id="audioUploadResultBox" class="result-banner hidden"></div>
 
               <button id="audioTranscribeBtn" type="button" class="btn btn-primary full" disabled>📝 Ubah Rekaman Jadi Teks</button>
             </div>

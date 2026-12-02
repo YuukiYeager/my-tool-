@@ -362,3 +362,97 @@ def test_smart_speech_splitter_splits_at_natural_pause() -> None:
         assert 11.8 <= spans[0][1] <= 12.8
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def test_audio_compress_stereo_and_timeout_fallback(monkeypatch) -> None:
+    import math
+    import struct
+    import subprocess
+    import wave
+    from app.services import transcribe_service
+
+    # Generate a 3-second STEREO 44.1kHz WAV (~529 KB) and compress fast into compact MP3
+    buf = io.BytesIO()
+    sr_rate = 44100
+    one_sec = struct.pack(
+        "<" + "hh" * sr_rate,
+        *(
+            val
+            for i in range(sr_rate)
+            for val in (int(7000 * math.sin(2 * math.pi * 320 * i / sr_rate)),) * 2
+        ),
+    )
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr_rate)
+        for _ in range(3):
+            wf.writeframes(one_sec)
+    stereo_wav = buf.getvalue()
+
+    res = _request(
+        "POST",
+        "/api/audio/compress",
+        files={"file": ("stereo_lecture.wav", stereo_wav, "audio/wav")},
+        data={"level": "voice", "enhance_voice": "true"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "audio/mpeg"
+    assert float(res.headers["x-saved-percent"]) > 80.0
+
+    # Verify _run_ffmpeg handles TimeoutExpired gracefully instead of raising HTTP 500
+    real_run = subprocess.run
+    calls = {"count": 0}
+
+    def flaky_run(cmd, *args, **kwargs):
+        # Simulate timeout on the very first filter attempt (not the duration probe!)
+        if "-af" in cmd and calls["count"] == 0:
+            calls["count"] += 1
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=1)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(transcribe_service.subprocess, "run", flaky_run)
+    compressed, stats = transcribe_service.compress_audio_file(
+        stereo_wav, filename="stereo_lecture.wav", level="voice", enhance_voice=True
+    )
+    assert calls["count"] == 1
+    assert len(compressed) > 128
+    assert stats["enhanced"] is True
+
+
+def test_transcribe_parallel_preserves_chronological_order(monkeypatch) -> None:
+    import math
+    import struct
+    import time
+    import wave
+    from app.services import transcribe_service
+
+    # Build 26s mono WAV with two clear speech blocks separated by 1s silence -> 2 parallel chunks
+    sr_rate = 16000
+    s1 = [int(9000 * math.sin(2 * math.pi * 300 * i / sr_rate)) for i in range(sr_rate * 12)]
+    gap = [0] * sr_rate
+    s2 = [int(9000 * math.sin(2 * math.pi * 420 * i / sr_rate)) for i in range(sr_rate * 12)]
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(s1 + gap + s2), *(s1 + gap + s2)))
+
+    # Make chunk 0 sleep slightly longer than chunk 1 to prove sorting preserves exact order!
+    def fake_recognize(idx, seg_start, seg_end, pcm_slice, rate, lang, timestamp_offset):
+        if idx == 0:
+            time.sleep(0.08)
+        return idx, {"start_sec": int(seg_start), "start": "00:00", "end": "00:12", "text": f"Kalimat bagian {idx + 1}"}, None
+
+    monkeypatch.setattr(transcribe_service, "_recognize_single_chunk", fake_recognize)
+    result = transcribe_service.transcribe_audio_file(
+        buf.getvalue(),
+        filename="two_parts.wav",
+        language="id-ID",
+        chunk_seconds=11,
+        boost_audio=False,
+        include_timestamps=False,
+    )
+    assert result["segment_count"] == 2
+    assert result["full_text"] == "Kalimat bagian 1\nKalimat bagian 2"
