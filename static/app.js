@@ -219,11 +219,13 @@ function switchTool(toolId, subTab = null) {
 function openMobileSidebar() {
   $("#sidebar").classList.add("open");
   $("#sidebarOverlay").classList.add("open");
+  document.body.classList.add("sidebar-open");
 }
 
 function closeMobileSidebar() {
   $("#sidebar").classList.remove("open");
   $("#sidebarOverlay").classList.remove("open");
+  document.body.classList.remove("sidebar-open");
 }
 
 function initNavigation() {
