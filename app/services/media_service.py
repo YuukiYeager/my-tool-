@@ -138,26 +138,27 @@ def sanitize_filename(name: str, fallback: str = "media") -> str:
     return cleaned[:90]
 
 
+def _is_youtube_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(k in host for k in ("youtube.com", "youtu.be"))
+
+
 def _build_base_ydl_opts(
     url: str,
     cookies_browser: str | None = None,
     cookie_file: Path | None = None,
+    use_cookies: bool = True,
+    yt_clients: list[str] | None = None,
 ) -> dict:
     """Create base yt-dlp options with bundled FFmpeg, Deno JS runtime, and optional cookies."""
     opts: dict = {
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,
         "socket_timeout": 25,
         "retries": 3,
         "fragment_retries": 3,
         "geo_bypass": True,
-        "http_headers": {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/132.0.0.0 Safari/537.36"
-            )
-        },
     }
 
     # Allow playlist extraction for Story links (IG/FB stories can have multiple slides)
@@ -172,15 +173,53 @@ def _build_base_ydl_opts(
     if deno_exe:
         opts["js_runtimes"] = {"deno": {"path": deno_exe}}
 
+    if yt_clients and _is_youtube_url(url):
+        opts["extractor_args"] = {"youtube": {"player_client": yt_clients}}
+
     # Optional cookies for Stories or private/age-restricted media
-    if cookie_file and cookie_file.exists():
-        opts["cookiefile"] = str(cookie_file)
-    elif cookies_browser:
-        browser_key = cookies_browser.strip().lower()
-        if browser_key in ALLOWED_COOKIE_BROWSERS:
-            opts["cookiesfrombrowser"] = (browser_key,)
+    if use_cookies:
+        if cookie_file and cookie_file.exists():
+            opts["cookiefile"] = str(cookie_file)
+        elif cookies_browser:
+            browser_key = cookies_browser.strip().lower()
+            if browser_key in ALLOWED_COOKIE_BROWSERS:
+                opts["cookiesfrombrowser"] = (browser_key,)
 
     return opts
+
+
+def _build_attempt_strategies(
+    url: str,
+    cookies_browser: str | None,
+    cookie_file: Path | None,
+) -> list[tuple[bool, list[str] | None]]:
+    """Return ordered (use_cookies, yt_clients) fallback strategies.
+
+    For YouTube, stale/PO-token-missing cookies often trigger
+    'Video unavailable. This content isn't available.' even on public videos.
+    So we automatically fall back to cookieless + alternate YouTube clients!
+    """
+    has_cookie = bool((cookie_file and cookie_file.exists()) or (cookies_browser and cookies_browser.strip().lower() in ALLOWED_COOKIE_BROWSERS))
+
+    if _is_youtube_url(url):
+        if has_cookie:
+            return [
+                (False, None),                  # Public YouTube works best without cookies
+                (True, None),                   # Retry with cookies (e.g. age-restricted / members)
+                (False, ["tv", "web_safari"]),  # Alternate cookieless clients
+            ]
+        return [
+            (False, None),
+            (False, ["tv", "web_safari"]),
+        ]
+
+    if has_cookie:
+        if is_story_url(url):
+            return [(True, None)]
+        # Non-story URL with leftover cookie: try with cookie, then without
+        return [(True, None), (False, None)]
+
+    return [(False, None)]
 
 
 def _friendly_error(exc: Exception, url: str) -> str:
@@ -239,15 +278,30 @@ def inspect_media(
     """Fetch metadata for YouTube, Shorts, IG, TikTok, FB, X, Stories, etc."""
     valid_url = validate_url(url)
     cookie_dir, cookie_file = _write_temp_cookie_file(cookies_txt)
+    strategies = _build_attempt_strategies(valid_url, cookies_browser, cookie_file)
 
-    opts = _build_base_ydl_opts(valid_url, cookies_browser=cookies_browser, cookie_file=cookie_file)
-    opts["skip_download"] = True
-
+    info = None
+    last_exc: Exception | None = None
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(valid_url, download=False)
-    except Exception as exc:
-        raise ValueError(_friendly_error(exc, valid_url)) from exc
+        for use_cookies, yt_clients in strategies:
+            opts = _build_base_ydl_opts(
+                valid_url,
+                cookies_browser=cookies_browser,
+                cookie_file=cookie_file,
+                use_cookies=use_cookies,
+                yt_clients=yt_clients,
+            )
+            opts["skip_download"] = True
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(valid_url, download=False)
+                if info:
+                    break
+            except Exception as exc:
+                last_exc = exc
+                continue
+        if not info and last_exc is not None:
+            raise ValueError(_friendly_error(last_exc, valid_url)) from last_exc
     finally:
         if cookie_dir:
             shutil.rmtree(cookie_dir, ignore_errors=True)
@@ -341,78 +395,99 @@ def download_media(
         cookie_file = temp_dir / "_cookies.txt"
         cookie_file.write_text(cookies_txt, encoding="utf-8")
 
-    ydl_opts = _build_base_ydl_opts(valid_url, cookies_browser=cookies_browser, cookie_file=cookie_file)
-    ydl_opts["outtmpl"] = str(temp_dir / "media.%(ext)s")
-    ydl_opts["restrictfilenames"] = True
+    strategies = _build_attempt_strategies(valid_url, cookies_browser, cookie_file)
 
-    # If user picked a specific story/slide from a multi-item link
-    if item_index and item_index >= 1:
-        ydl_opts["playlist_items"] = str(item_index)
-        ydl_opts.pop("noplaylist", None)
-    elif is_story_url(valid_url):
-        # Default to first story item so we return a clean single file
-        ydl_opts["playlist_items"] = "1"
+    def _configure_format(ydl_opts: dict) -> dict:
+        ydl_opts["outtmpl"] = str(temp_dir / "media.%(ext)s")
+        ydl_opts["restrictfilenames"] = True
 
-    if mode == "audio_best":
-        ydl_opts["format"] = "bestaudio/best"
-        if ffmpeg_ready:
-            ydl_opts["postprocessors"] = [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": "192",
-                }
-            ]
-    elif mode == "video_1080":
-        if ffmpeg_ready:
-            ydl_opts["format"] = (
-                "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=1080]+bestaudio/"
-                "best[height<=1080][ext=mp4]/best[height<=1080]/best"
-            )
-            ydl_opts["merge_output_format"] = "mp4"
-        else:
-            ydl_opts["format"] = "best[height<=1080][ext=mp4]/best[height<=1080]/best"
-    elif mode == "video_720":
-        if ffmpeg_ready:
-            ydl_opts["format"] = (
-                "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=720]+bestaudio/"
-                "best[height<=720][ext=mp4]/best[height<=720]/best"
-            )
-            ydl_opts["merge_output_format"] = "mp4"
-        else:
-            ydl_opts["format"] = "best[height<=720][ext=mp4]/best[height<=720]/best"
-    elif mode == "video_480":
-        if ffmpeg_ready:
-            ydl_opts["format"] = (
-                "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=480]+bestaudio/"
-                "best[height<=480][ext=mp4]/best[height<=480]/best"
-            )
-            ydl_opts["merge_output_format"] = "mp4"
-        else:
-            ydl_opts["format"] = "best[height<=480][ext=mp4]/best[height<=480]/best"
-    else:  # video_best
-        if ffmpeg_ready:
-            ydl_opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
-            ydl_opts["merge_output_format"] = "mp4"
-        else:
-            ydl_opts["format"] = "best[ext=mp4]/best"
+        # If user picked a specific story/slide from a multi-item link
+        if item_index and item_index >= 1:
+            ydl_opts["playlist_items"] = str(item_index)
+            ydl_opts.pop("noplaylist", None)
+        elif is_story_url(valid_url):
+            # Default to first story item so we return a clean single file
+            ydl_opts["playlist_items"] = "1"
+
+        if mode == "audio_best":
+            ydl_opts["format"] = "bestaudio/best"
+            if ffmpeg_ready:
+                ydl_opts["postprocessors"] = [
+                    {
+                        "key": "FFmpegExtractAudio",
+                        "preferredcodec": "mp3",
+                        "preferredquality": "192",
+                    }
+                ]
+        elif mode == "video_1080":
+            if ffmpeg_ready:
+                ydl_opts["format"] = (
+                    "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+                    "bestvideo[height<=1080]+bestaudio/"
+                    "best[height<=1080][ext=mp4]/best[height<=1080]/best"
+                )
+                ydl_opts["merge_output_format"] = "mp4"
+            else:
+                ydl_opts["format"] = "best[height<=1080][ext=mp4]/best[height<=1080]/best"
+        elif mode == "video_720":
+            if ffmpeg_ready:
+                ydl_opts["format"] = (
+                    "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
+                    "bestvideo[height<=720]+bestaudio/"
+                    "best[height<=720][ext=mp4]/best[height<=720]/best"
+                )
+                ydl_opts["merge_output_format"] = "mp4"
+            else:
+                ydl_opts["format"] = "best[height<=720][ext=mp4]/best[height<=720]/best"
+        elif mode == "video_480":
+            if ffmpeg_ready:
+                ydl_opts["format"] = (
+                    "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
+                    "bestvideo[height<=480]+bestaudio/"
+                    "best[height<=480][ext=mp4]/best[height<=480]/best"
+                )
+                ydl_opts["merge_output_format"] = "mp4"
+            else:
+                ydl_opts["format"] = "best[height<=480][ext=mp4]/best[height<=480]/best"
+        else:  # video_best
+            if ffmpeg_ready:
+                ydl_opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
+                ydl_opts["merge_output_format"] = "mp4"
+            else:
+                ydl_opts["format"] = "best[ext=mp4]/best"
+        return ydl_opts
+
+    title = "media"
+    last_exc: Exception | None = None
+    succeeded = False
 
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(valid_url, download=True)
-            if isinstance(info, dict) and "entries" in info and info["entries"]:
-                first = next((e for e in info["entries"] if isinstance(e, dict)), {})
-                title = first.get("title") or info.get("title") or "media"
-            elif isinstance(info, dict):
-                title = info.get("title") or "media"
-            else:
-                title = "media"
-    except Exception as exc:
-        shutil.rmtree(temp_dir, ignore_errors=True)
-        raise ValueError(_friendly_error(exc, valid_url)) from exc
+        for use_cookies, yt_clients in strategies:
+            ydl_opts = _configure_format(
+                _build_base_ydl_opts(
+                    valid_url,
+                    cookies_browser=cookies_browser,
+                    cookie_file=cookie_file,
+                    use_cookies=use_cookies,
+                    yt_clients=yt_clients,
+                )
+            )
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(valid_url, download=True)
+                    if isinstance(info, dict) and "entries" in info and info["entries"]:
+                        first = next((e for e in info["entries"] if isinstance(e, dict)), {})
+                        title = first.get("title") or info.get("title") or "media"
+                    elif isinstance(info, dict):
+                        title = info.get("title") or "media"
+                succeeded = True
+                break
+            except Exception as exc:
+                last_exc = exc
+                continue
+        if not succeeded and last_exc is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            raise ValueError(_friendly_error(last_exc, valid_url)) from last_exc
     finally:
         if cookie_file and cookie_file.exists():
             try:
