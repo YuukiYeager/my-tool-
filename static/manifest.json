@@ -4,7 +4,7 @@
   "description": "All-in-One Student Utility Hub: Ringkas, Parafrase, Cek AI, Rekam Kuliah, PDF, OCR, Kompres Audio & Media.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b1120",
+  "background_color": "#0b1020",
   "theme_color": "#0b1020",
   "orientation": "portrait-primary",
   "icons": [
