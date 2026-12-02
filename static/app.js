@@ -383,6 +383,90 @@ function closeMobileSidebarUi() {
   $("#sidebar").classList.remove("open");
   $("#sidebarOverlay").classList.remove("open");
   document.body.classList.remove("sidebar-open");
+  syncBottomNav();
+}
+
+/* ==================== MOBILE BOTTOM NAV (thumb-friendly, auto-hides on scroll down) ==================== */
+function syncBottomNav() {
+  const nav = $("#mobileBottomNav");
+  if (!nav) return;
+  const drawerOpen = $("#sidebar")?.classList.contains("open");
+  const onHome = getActiveToolId() === "dashboard";
+  nav.querySelector('[data-bn="home"]')?.classList.toggle("active", Boolean(onHome && !drawerOpen));
+  nav.querySelector('[data-bn="menu"]')?.classList.toggle("active", Boolean(drawerOpen));
+}
+
+function initBottomNav() {
+  const nav = $("#mobileBottomNav");
+  if (!nav) return;
+  let lastY = window.scrollY;
+  let ticking = false;
+  let typing = false;
+
+  const show = () => nav.classList.remove("is-hidden");
+  const hide = () => nav.classList.add("is-hidden");
+
+  nav.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-bn]");
+    if (!btn) return;
+    const act = btn.dataset.bn;
+    if (act === "home") {
+      switchTool("dashboard");
+    } else if (act === "menu") {
+      if ($("#sidebar").classList.contains("open")) closeMobileSidebar();
+      else openMobileSidebar();
+    } else if (act === "search") {
+      if ($("#sidebar").classList.contains("open")) closeMobileSidebar();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      setTimeout(() => $("#globalSearch")?.focus({ preventScroll: true }), 220);
+    } else if (act === "top") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    syncBottomNav();
+  });
+
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      const y = Math.max(0, window.scrollY);
+      const dy = y - lastY;
+      const nearTop = y < 60;
+      const nearBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 80;
+      if (!typing) {
+        if (nearTop || nearBottom || dy < -6) show();
+        else if (dy > 8) hide();
+      }
+      if (Math.abs(dy) > 6) lastY = y;
+    });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+
+  // Tap anywhere on the page brings the bar back
+  document.addEventListener("click", (e) => {
+    if (!typing && nav.classList.contains("is-hidden") && !nav.contains(e.target)) show();
+  });
+
+  // Hide while the on-screen keyboard is open
+  const isField = (el) => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio" && el.type !== "color" && el.type !== "file";
+  document.addEventListener("focusin", (e) => {
+    if (isField(e.target)) {
+      typing = true;
+      hide();
+    }
+  });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      if (!isField(document.activeElement)) {
+        typing = false;
+        show();
+      }
+    }, 120);
+  });
+
+  window.addEventListener("popstate", () => setTimeout(syncBottomNav, 0));
+  syncBottomNav();
 }
 
 function applyToolUi(toolId, subTab = null, options = {}) {
@@ -408,6 +492,8 @@ function applyToolUi(toolId, subTab = null, options = {}) {
 
   saveLastRoute(toolId, resolvedSub);
   syncAllClearButtons(panel || document);
+  syncBottomNav();
+  window.dispatchEvent(new Event("scroll"));
   if (options.scrollTop) {
     window.scrollTo({ top: 0, behavior: "auto" });
   }
@@ -450,6 +536,7 @@ function openMobileSidebar() {
   $("#sidebar").classList.add("open");
   $("#sidebarOverlay").classList.add("open");
   document.body.classList.add("sidebar-open");
+  syncBottomNav();
   if (!history.state?.drawer) {
     try {
       const cur = getCurrentRouteState();
@@ -488,6 +575,8 @@ function openModalWithHistory(modalName, backdropEl) {
 function closeAllModalsUi() {
   $("#geminiModalBackdrop")?.classList.add("hidden");
   $("#mobileModalBackdrop")?.classList.add("hidden");
+  const previewModal = $("#filePreviewBackdrop");
+  if (previewModal && !previewModal.classList.contains("hidden")) window.FilePreview?.cleanup();
   document.body.classList.remove("modal-open");
 }
 
@@ -495,7 +584,8 @@ function closeModalWithHistory(backdropEl) {
   if (backdropEl) backdropEl.classList.add("hidden");
   const anyVisible =
     !$("#geminiModalBackdrop")?.classList.contains("hidden") ||
-    !$("#mobileModalBackdrop")?.classList.contains("hidden");
+    !$("#mobileModalBackdrop")?.classList.contains("hidden") ||
+    ($("#filePreviewBackdrop") && !$("#filePreviewBackdrop").classList.contains("hidden"));
   if (!anyVisible) document.body.classList.remove("modal-open");
   if (history.state?.modal) {
     try {
@@ -908,7 +998,29 @@ async function checkServerHealth() {
 }
 
 /* ==================== DROPZONE HELPER ==================== */
-function bindDropzone(zoneEl, inputEl, onFiles) {
+const ZONE_PREVIEW_OPTS = {
+  // Tools that already render their own list / inline preview
+  mergeDropzone: { tray: false },
+  img2pdfDropzone: { tray: false },
+  imgCompDropzone: { tray: false },
+  imgConvDropzone: { tray: false },
+  ocrDropzone: { tray: false },
+  // Single-file tools: tray shows only the file that will actually be used
+  compressDropzone: { single: true },
+  splitDropzone: { single: true },
+  pdfExtractDropzone: { single: true },
+  audioCompDropzone: { single: true },
+  audioUploadDropzone: { single: true },
+};
+
+function bindDropzone(zoneEl, inputEl, onFiles, opts = {}) {
+  opts = { ...(ZONE_PREVIEW_OPTS[zoneEl.id] || {}), ...opts };
+  // Preview tray (thumbnail + validity badge + 👁️ Lihat) under the dropzone, unless the tool shows its own list/preview
+  const tray = opts.tray === false ? null : window.FilePreview?.createTray(zoneEl);
+  const handleFiles = (picked) => {
+    if (tray) tray.show(opts.single ? picked.slice(0, 1) : picked);
+    onFiles(picked);
+  };
   zoneEl.addEventListener("click", () => inputEl.click());
   zoneEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -917,7 +1029,7 @@ function bindDropzone(zoneEl, inputEl, onFiles) {
     }
   });
   inputEl.addEventListener("change", () => {
-    if (inputEl.files?.length) onFiles(Array.from(inputEl.files));
+    if (inputEl.files?.length) handleFiles(Array.from(inputEl.files));
     inputEl.value = "";
   });
   ["dragenter", "dragover"].forEach((ev) =>
@@ -934,7 +1046,7 @@ function bindDropzone(zoneEl, inputEl, onFiles) {
   );
   zoneEl.addEventListener("drop", (e) => {
     const files = Array.from(e.dataTransfer?.files || []);
-    if (files.length) onFiles(files);
+    if (files.length) handleFiles(files);
   });
 }
 
@@ -958,6 +1070,7 @@ function initPdfMerge() {
         <div class="file-actions">
           <button class="mini-btn" data-act="up" ${idx === 0 ? "disabled" : ""}>↑</button>
           <button class="mini-btn" data-act="down" ${idx === mergeFiles.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="mini-btn" data-act="view" aria-label="Lihat file">👁️</button>
           <button class="mini-btn danger" data-act="del">✕</button>
         </div>
       `;
@@ -969,6 +1082,7 @@ function initPdfMerge() {
         [mergeFiles[idx + 1], mergeFiles[idx]] = [mergeFiles[idx], mergeFiles[idx + 1]];
         render();
       };
+      row.querySelector('[data-act="view"]').onclick = () => window.FilePreview?.open(mergeFiles, idx);
       row.querySelector('[data-act="del"]').onclick = () => {
         mergeFiles.splice(idx, 1);
         render();
@@ -1133,6 +1247,7 @@ function initPdfSplitAndImg2Pdf() {
         <div class="file-actions">
           <button class="mini-btn" data-act="up" ${idx === 0 ? "disabled" : ""}>↑</button>
           <button class="mini-btn" data-act="down" ${idx === imgFiles.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="mini-btn" data-act="view" aria-label="Lihat file">👁️</button>
           <button class="mini-btn danger" data-act="del">✕</button>
         </div>
       `;
@@ -1144,6 +1259,7 @@ function initPdfSplitAndImg2Pdf() {
         [imgFiles[idx + 1], imgFiles[idx]] = [imgFiles[idx], imgFiles[idx + 1]];
         renderImgs();
       };
+      row.querySelector('[data-act="view"]').onclick = () => window.FilePreview?.open(imgFiles, idx);
       row.querySelector('[data-act="del"]').onclick = () => {
         imgFiles.splice(idx, 1);
         renderImgs();
@@ -1828,6 +1944,14 @@ function initImageOcr() {
 
   bindDirectionToggle(".ocr-dir-btn", outputArea);
 
+  previewImg.classList.add("tap-to-preview");
+  previewImg.title = "Ketuk untuk memperbesar";
+  previewImg.addEventListener("click", (e) => {
+    if (!currentFile) return;
+    e.stopPropagation();
+    window.FilePreview?.open(currentFile);
+  });
+
   function setOcrFile(file, sourceTag = "", fromPaste = false) {
     if (!file || !file.type.startsWith("image/")) {
       showToast("File harus berupa gambar (PNG, JPG, WebP, atau screenshot clipboard).", "error");
@@ -2254,6 +2378,12 @@ function initImageTools() {
     qualityVal.textContent = qualityRange.value;
   });
 
+  previewEl.classList.add("tap-to-preview");
+  previewEl.title = "Ketuk untuk memperbesar";
+  previewEl.addEventListener("click", () => {
+    if (file) window.FilePreview?.open(file);
+  });
+
   bindDropzone($("#imgCompDropzone"), $("#imgCompFileInput"), (files) => {
     setSelectedImage(files[0]);
   });
@@ -2409,6 +2539,7 @@ function initImageConverter() {
             <div class="file-size">${formatBytes(f.size)}</div>
           </div>
           <div class="file-actions">
+            <button type="button" class="mini-btn" data-view="${i}" aria-label="Lihat ${escapeHtml(f.name)}">👁️</button>
             <button type="button" class="mini-btn danger" data-remove="${i}" aria-label="Hapus ${escapeHtml(f.name)}">✕</button>
           </div>
         </div>`
@@ -2451,6 +2582,11 @@ function initImageConverter() {
   });
 
   listEl.addEventListener("click", (e) => {
+    const viewBtn = e.target.closest("[data-view]");
+    if (viewBtn) {
+      window.FilePreview?.open(files, Number(viewBtn.dataset.view));
+      return;
+    }
     const btn = e.target.closest("[data-remove]");
     if (!btn) return;
     files.splice(Number(btn.dataset.remove), 1);
@@ -4340,6 +4476,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initPhotoDownloader();
   initImageTools();
   initImageConverter();
+  initBottomNav();
   initQrGenerator();
   initLectureRecorder();
   initCitationGenerator();

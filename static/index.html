@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.8.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.9.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -1580,9 +1580,17 @@
     </div>
   </div>
 
-  <!-- Toast container -->
-  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <!-- Mobile bottom navigation (phones only): thumb-friendly, auto-hides when scrolling down -->
+  <nav id="mobileBottomNav" class="bottom-nav" aria-label="Navigasi cepat">
+    <button type="button" class="bn-item active" data-bn="home"><span class="bn-ico">🏠</span><span>Beranda</span></button>
+    <button type="button" class="bn-item" data-bn="menu"><span class="bn-ico">☰</span><span>Menu</span></button>
+    <button type="button" class="bn-item" data-bn="search"><span class="bn-ico">🔍</span><span>Cari</span></button>
+    <button type="button" class="bn-item" data-bn="top"><span class="bn-ico">⬆️</span><span>Atas</span></button>
+  </nav>
 
-  <script src="/static/app.js?v=1.8.0"></script>
+  <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/preview.js?v=1.9.0"></script>
+  <script src="/static/app.js?v=1.9.0"></script>
 </body>
 </html>
