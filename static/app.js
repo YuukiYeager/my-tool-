@@ -398,6 +398,7 @@ function syncBottomNav() {
 
 function initBottomNav() {
   const nav = $("#mobileBottomNav");
+  const scrollTopBtn = $("#scrollTopBtn");
   if (!nav) return;
   let lastY = window.scrollY;
   let ticking = false;
@@ -475,6 +476,15 @@ function initBottomNav() {
     syncBottomNav();
   });
 
+  scrollTopBtn?.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  function syncScrollTopBtn(y = window.scrollY) {
+    if (!scrollTopBtn) return;
+    scrollTopBtn.classList.toggle("is-visible", !typing && y > 200);
+  }
+
   function onScroll() {
     if (ticking) return;
     ticking = true;
@@ -491,6 +501,7 @@ function initBottomNav() {
         if (nearTop || nearBottom || dy < -6) show();
         else if (dy > 8) hide();
       }
+      syncScrollTopBtn(y);
       if (Math.abs(dy) > 6) lastY = y;
     });
   }
@@ -532,6 +543,7 @@ function initBottomNav() {
     if (isField(e.target)) {
       typing = true;
       hide();
+      syncScrollTopBtn();
     }
   });
   document.addEventListener("focusout", () => {
@@ -539,6 +551,7 @@ function initBottomNav() {
       if (!isField(document.activeElement) && !isKeyboardShrunk()) {
         typing = false;
         show();
+        syncScrollTopBtn();
       }
     }, 120);
   });

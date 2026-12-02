@@ -2857,9 +2857,55 @@ body.modal-open {
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
 
-/* ==================== MOBILE BOTTOM NAV ==================== */
+/* ==================== MOBILE BOTTOM NAV & FLOATING SCROLL-TOP ==================== */
 .bottom-nav {
   display: none;
+}
+
+.scroll-top-btn {
+  position: fixed;
+  right: 16px;
+  bottom: 22px;
+  z-index: 26;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px) scale(0.9);
+  transition: opacity 0.22s ease, transform 0.22s ease, bottom 0.28s ease, border-color 0.15s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scroll-top-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.scroll-top-btn:hover {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+
+.scroll-top-btn:active {
+  transform: scale(0.92);
+}
+
+body.modal-open .scroll-top-btn,
+body.sidebar-open .scroll-top-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 @media (max-width: 720px) {
@@ -2929,6 +2975,15 @@ body.modal-open {
   }
 
   /* keep content & toasts clear of the floating bar */
+  .scroll-top-btn {
+    right: 14px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .bottom-nav.is-hidden ~ .scroll-top-btn {
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
   .content {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
