@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.6.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.7.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -123,7 +123,8 @@
         </div>
         <div class="search-box">
           <span aria-hidden="true">🔍</span>
-          <input id="globalSearch" type="search" placeholder="Cari alat (PDF, Ringkas, Cek AI, IPK)..." />
+          <input id="globalSearch" type="search" placeholder="Cari alat (PDF, Ringkas, Cek AI, IPK)..." autocomplete="off" />
+          <button id="globalSearchClear" type="button" class="input-clear-inline hidden" title="Hapus pencarian" aria-label="Hapus pencarian">✕</button>
         </div>
         <div class="topbar-actions">
           <button id="mobileAccessBtn" type="button" class="gemini-pill-btn" title="Buka MyTool di HP (Scan QR)">
@@ -543,7 +544,10 @@
 
             <div class="url-row">
               <input id="mediaUrlInput" type="url" class="input" placeholder="Tempel link YouTube, Shorts, Facebook, IG/Story, TikTok, X, dll..." />
-              <button id="mediaInspectBtn" class="btn btn-primary">Cek Media</button>
+              <div class="url-row-actions">
+                <button id="mediaPasteBtn" type="button" class="btn btn-secondary" title="Tempel link dari clipboard">📋 Tempel</button>
+                <button id="mediaInspectBtn" class="btn btn-primary">Cek Media</button>
+              </div>
             </div>
 
             <!-- Optional Cookie Settings for Stories & Private Videos -->
@@ -636,7 +640,10 @@
 
             <div class="url-row">
               <input id="photoUrlInput" type="url" class="input" placeholder="Tempel link postingan sosmed, link foto langsung, atau alamat website..." />
-              <button id="photoInspectBtn" class="btn btn-primary">Cari Foto</button>
+              <div class="url-row-actions">
+                <button id="photoPasteBtn" type="button" class="btn btn-secondary" title="Tempel link dari clipboard">📋 Tempel</button>
+                <button id="photoInspectBtn" class="btn btn-primary">Cari Foto</button>
+              </div>
             </div>
 
             <details id="photoCookieDetails" class="cookie-box">
@@ -1513,6 +1520,6 @@
   <!-- Toast container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=1.6.3"></script>
+  <script src="/static/app.js?v=1.7.0"></script>
 </body>
 </html>

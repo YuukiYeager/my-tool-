@@ -150,11 +150,194 @@ async function parseErrorResponse(res) {
   }
 }
 
-/* ==================== NAVIGATION & THEME ==================== */
+/* ==================== UNIVERSAL INPUT CLEAR (✕) & DRAFT PERSISTENCE ==================== */
+const _CLEARABLE_TYPES = new Set(["text", "url", "email", "password", "search"]);
+
+function syncClearButtonFor(el) {
+  if (!el) return;
+  if (el.id === "globalSearch") {
+    const inlineBtn = $("#globalSearchClear");
+    if (inlineBtn) inlineBtn.classList.toggle("hidden", !el.value.length);
+    return;
+  }
+  const wrap = el.closest(".input-clear-wrap");
+  const btn = wrap?.querySelector(":scope > .input-clear-btn");
+  if (btn) btn.classList.toggle("hidden", !el.value.length);
+}
+
+function syncAllClearButtons(root = document) {
+  root.querySelectorAll(".input, #globalSearch").forEach((el) => syncClearButtonFor(el));
+}
+
+function enhanceClearableInputs(root = document) {
+  const globalSearch = $("#globalSearch");
+  const globalSearchClear = $("#globalSearchClear");
+  if (globalSearch && globalSearchClear && !globalSearchClear.dataset.bound) {
+    globalSearchClear.dataset.bound = "1";
+    globalSearchClear.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      globalSearch.value = "";
+      globalSearch.dispatchEvent(new Event("input", { bubbles: true }));
+      globalSearch.dispatchEvent(new Event("change", { bubbles: true }));
+      syncClearButtonFor(globalSearch);
+      globalSearch.focus();
+    });
+    globalSearch.addEventListener("input", () => syncClearButtonFor(globalSearch));
+    syncClearButtonFor(globalSearch);
+  }
+
+  const fields = root.querySelectorAll("input.input, textarea.input");
+  fields.forEach((el) => {
+    if (el.dataset.clearEnhanced || el.dataset.noClear !== undefined || el.readOnly) return;
+    const isTextarea = el.tagName === "TEXTAREA";
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (!isTextarea && !_CLEARABLE_TYPES.has(type)) return;
+
+    el.dataset.clearEnhanced = "1";
+    el.classList.add("has-clear-btn");
+
+    let wrap = el.parentElement;
+    if (!wrap || !wrap.classList.contains("input-clear-wrap")) {
+      wrap = document.createElement("div");
+      wrap.className = `input-clear-wrap${isTextarea ? " is-textarea" : ""}`;
+      el.parentNode.insertBefore(wrap, el);
+      wrap.appendChild(el);
+    } else if (isTextarea) {
+      wrap.classList.add("is-textarea");
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "input-clear-btn hidden";
+    btn.textContent = "✕";
+    btn.title = "Hapus semua isi kotak";
+    btn.setAttribute("aria-label", "Hapus semua isi kotak");
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      syncClearButtonFor(el);
+      el.focus();
+    });
+    wrap.appendChild(btn);
+
+    el.addEventListener("input", () => syncClearButtonFor(el));
+    el.addEventListener("change", () => syncClearButtonFor(el));
+    syncClearButtonFor(el);
+  });
+}
+
+function initSessionDraftPersistence() {
+  const draftIds = [
+    "mediaUrlInput",
+    "photoUrlInput",
+    "qrTextInput",
+    "splitPagesInput",
+    "recTitleInput",
+    "recTranscriptArea",
+    "textToolArea",
+    "sumInputArea",
+    "paraInputArea",
+    "aiInputArea",
+  ];
+  for (const id of draftIds) {
+    const el = $(`#${id}`);
+    if (!el) continue;
+    const storeKey = `mytool_draft_${id}`;
+    try {
+      const saved = sessionStorage.getItem(storeKey);
+      if (saved !== null && saved !== "" && !el.value) {
+        el.value = saved;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } catch {
+      /* ignore sessionStorage errors */
+    }
+    el.addEventListener("input", () => {
+      try {
+        if (el.value) sessionStorage.setItem(storeKey, el.value);
+        else sessionStorage.removeItem(storeKey);
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+}
+
+async function pasteIntoUrlInput(inputEl, onDone) {
+  if (!inputEl) return;
+  try {
+    const txt = (await navigator.clipboard.readText()).trim();
+    if (!txt) {
+      showToast("Clipboard masih kosong.", "error");
+      inputEl.focus();
+      return;
+    }
+    inputEl.value = txt;
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    inputEl.focus();
+    if (typeof onDone === "function") onDone(txt);
+    showToast("Link berhasil ditempel!", "success");
+  } catch {
+    inputEl.focus();
+    showToast("Ketuk & tahan kotak link lalu pilih Tempel (atau Ctrl+V).", "info");
+  }
+}
+
+/* ==================== NAVIGATION, REFRESH PERSISTENCE & PHONE BACK ==================== */
+const LAST_ROUTE_KEY = "mytool_last_route";
 let activeWritingTab = "summarize";
 
-function setWritingSubTab(tabKey) {
+function buildRouteHash(toolId, subTab = null) {
+  if (!TOOL_TITLES[toolId] || toolId === "dashboard") return "#dashboard";
+  if (toolId === "writing-studio") {
+    const tab = WRITING_TAB_META[subTab] ? subTab : activeWritingTab || "summarize";
+    return `#writing-studio/${tab}`;
+  }
+  return `#${toolId}`;
+}
+
+function parseRouteHash(rawHash) {
+  const clean = String(rawHash || "").replace(/^#/, "").trim();
+  if (!clean) return null;
+  if (clean.startsWith("writing-studio/")) {
+    const sub = clean.split("/")[1];
+    return { tool: "writing-studio", subtab: WRITING_TAB_META[sub] ? sub : "summarize" };
+  }
+  if (clean === "writing-studio") {
+    return { tool: "writing-studio", subtab: activeWritingTab || "summarize" };
+  }
+  if (TOOL_TITLES[clean]) {
+    return { tool: clean, subtab: null };
+  }
+  return null;
+}
+
+function getCurrentRouteState() {
+  const tool = getActiveToolId();
+  return {
+    tool,
+    subtab: tool === "writing-studio" ? activeWritingTab || "summarize" : null,
+  };
+}
+
+function saveLastRoute(toolId, subTab = null) {
+  try {
+    localStorage.setItem(LAST_ROUTE_KEY, buildRouteHash(toolId, subTab));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function setWritingSubTab(tabKey, pushNav = false) {
   const key = WRITING_TAB_META[tabKey] ? tabKey : "summarize";
+  if (pushNav) {
+    switchTool("writing-studio", key);
+    return;
+  }
   activeWritingTab = key;
   $$(".writing-tab").forEach((btn) => {
     const isMatch = btn.dataset.wtab === key;
@@ -174,6 +357,7 @@ function setWritingSubTab(tabKey) {
     $$(".nav-item").forEach((n) => n.classList.remove("active"));
     const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${key}"]`);
     if (nav) nav.classList.add("active");
+    saveLastRoute("writing-studio", key);
   }
 }
 
@@ -189,12 +373,18 @@ function openWritingStudio(tabKey, prefillText = null) {
     const el = $(targetId);
     if (el) {
       el.value = prefillText.trim();
-      el.dispatchEvent(new Event("input"));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
 }
 
-function switchTool(toolId, subTab = null) {
+function closeMobileSidebarUi() {
+  $("#sidebar").classList.remove("open");
+  $("#sidebarOverlay").classList.remove("open");
+  document.body.classList.remove("sidebar-open");
+}
+
+function applyToolUi(toolId, subTab = null, options = {}) {
   if (!TOOL_TITLES[toolId]) return;
   $$(".tool-panel").forEach((p) => p.classList.remove("active"));
   $$(".nav-item").forEach((n) => n.classList.remove("active"));
@@ -202,30 +392,117 @@ function switchTool(toolId, subTab = null) {
   const panel = $(`#panel-${toolId}`);
   if (panel) panel.classList.add("active");
 
+  let resolvedSub = null;
   if (toolId === "writing-studio") {
-    const tab = subTab || activeWritingTab || "summarize";
-    setWritingSubTab(tab);
-    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${tab}"]`);
+    resolvedSub = WRITING_TAB_META[subTab] ? subTab : activeWritingTab || "summarize";
+    setWritingSubTab(resolvedSub, false);
+    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${resolvedSub}"]`);
     if (nav) nav.classList.add("active");
-    $("#pageTitle").textContent = WRITING_TAB_META[tab]?.pageTitle || TOOL_TITLES[toolId];
+    $("#pageTitle").textContent = WRITING_TAB_META[resolvedSub]?.pageTitle || TOOL_TITLES[toolId];
   } else {
     const nav = $(`.nav-item[data-tool="${toolId}"]`);
     if (nav) nav.classList.add("active");
     $("#pageTitle").textContent = TOOL_TITLES[toolId];
   }
-  closeMobileSidebar();
+
+  saveLastRoute(toolId, resolvedSub);
+  syncAllClearButtons(panel || document);
+  if (options.scrollTop) {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+}
+
+function switchTool(toolId, subTab = null, options = {}) {
+  if (!TOOL_TITLES[toolId]) return;
+  const currentTool = getActiveToolId();
+  const currentSub = currentTool === "writing-studio" ? activeWritingTab : null;
+  const currentHash = buildRouteHash(currentTool, currentSub);
+
+  const resolvedSub =
+    toolId === "writing-studio"
+      ? WRITING_TAB_META[subTab]
+        ? subTab
+        : activeWritingTab || "summarize"
+      : null;
+  const nextHash = buildRouteHash(toolId, resolvedSub);
+  const wasDrawer = Boolean(history.state?.drawer);
+
+  closeMobileSidebarUi();
+  applyToolUi(toolId, resolvedSub, { scrollTop: !options.preserveScroll });
+
+  if (options.fromHistory) return;
+
+  try {
+    if (wasDrawer && nextHash === currentHash) {
+      history.back();
+    } else if (wasDrawer || options.replace) {
+      history.replaceState({ tool: toolId, subtab: resolvedSub }, "", nextHash);
+    } else if (nextHash !== currentHash) {
+      history.pushState({ tool: toolId, subtab: resolvedSub }, "", nextHash);
+    }
+  } catch {
+    window.location.hash = nextHash;
+  }
 }
 
 function openMobileSidebar() {
   $("#sidebar").classList.add("open");
   $("#sidebarOverlay").classList.add("open");
   document.body.classList.add("sidebar-open");
+  if (!history.state?.drawer) {
+    try {
+      const cur = getCurrentRouteState();
+      history.pushState({ ...cur, drawer: true }, "", buildRouteHash(cur.tool, cur.subtab));
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 function closeMobileSidebar() {
-  $("#sidebar").classList.remove("open");
-  $("#sidebarOverlay").classList.remove("open");
-  document.body.classList.remove("sidebar-open");
+  closeMobileSidebarUi();
+  if (history.state?.drawer) {
+    try {
+      history.back();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function openModalWithHistory(modalName, backdropEl) {
+  if (!backdropEl) return;
+  backdropEl.classList.remove("hidden");
+  document.body.classList.add("modal-open");
+  if (!history.state?.modal) {
+    try {
+      const cur = getCurrentRouteState();
+      history.pushState({ ...cur, modal: modalName }, "", buildRouteHash(cur.tool, cur.subtab));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function closeAllModalsUi() {
+  $("#geminiModalBackdrop")?.classList.add("hidden");
+  $("#mobileModalBackdrop")?.classList.add("hidden");
+  document.body.classList.remove("modal-open");
+}
+
+function closeModalWithHistory(backdropEl) {
+  if (backdropEl) backdropEl.classList.add("hidden");
+  const anyVisible =
+    !$("#geminiModalBackdrop")?.classList.contains("hidden") ||
+    !$("#mobileModalBackdrop")?.classList.contains("hidden");
+  if (!anyVisible) document.body.classList.remove("modal-open");
+  if (history.state?.modal) {
+    try {
+      history.back();
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 function initNavigation() {
@@ -243,7 +520,9 @@ function initNavigation() {
   // Global search filters dashboard cards and jumps to dashboard
   $("#globalSearch").addEventListener("input", (e) => {
     const q = e.target.value.trim().toLowerCase();
-    if (q) switchTool("dashboard");
+    if (q && getActiveToolId() !== "dashboard") {
+      switchTool("dashboard", null, { preserveScroll: true });
+    }
     let visible = 0;
     $$("#dashboardGrid .tool-card").forEach((card) => {
       const hay = `${card.textContent} ${card.dataset.keywords || ""}`.toLowerCase();
@@ -252,6 +531,7 @@ function initNavigation() {
       if (match) visible++;
     });
     $("#toolCountLabel").textContent = `${visible} alat ditemukan`;
+    syncClearButtonFor(e.target);
   });
 
   // Theme toggle
@@ -265,6 +545,47 @@ function initNavigation() {
     document.documentElement.setAttribute("data-theme", next);
     localStorage.setItem("mytool_theme", next);
     $("#themeToggle").textContent = next === "dark" ? "☀️" : "🌙";
+  });
+
+  // Restore exact active page after browser/HP refresh (or PWA launch) + seed Beranda underneath for Phone Back!
+  const stateRoute =
+    history.state && TOOL_TITLES[history.state.tool]
+      ? { tool: history.state.tool, subtab: history.state.subtab || null }
+      : null;
+  const hashRoute = parseRouteHash(window.location.hash);
+  let savedRoute = null;
+  try {
+    savedRoute = parseRouteHash(localStorage.getItem(LAST_ROUTE_KEY));
+  } catch {
+    /* ignore */
+  }
+  const initial = stateRoute || hashRoute || savedRoute || { tool: "dashboard", subtab: null };
+  const initialHash = buildRouteHash(initial.tool, initial.subtab);
+
+  try {
+    if (!stateRoute && initial.tool !== "dashboard") {
+      history.replaceState({ tool: "dashboard", subtab: null }, "", "#dashboard");
+      history.pushState({ tool: initial.tool, subtab: initial.subtab }, "", initialHash);
+    } else {
+      history.replaceState({ tool: initial.tool, subtab: initial.subtab }, "", initialHash);
+    }
+  } catch {
+    /* ignore */
+  }
+  applyToolUi(initial.tool, initial.subtab, { scrollTop: false });
+
+  // Native Phone Back button / Android & iOS swipe-back handler
+  window.addEventListener("popstate", (e) => {
+    const st = e.state;
+    if (!st?.modal) closeAllModalsUi();
+    if (!st?.drawer) closeMobileSidebarUi();
+
+    if (st && TOOL_TITLES[st.tool]) {
+      applyToolUi(st.tool, st.subtab || null, { scrollTop: false });
+      return;
+    }
+    const parsed = parseRouteHash(window.location.hash) || { tool: "dashboard", subtab: null };
+    applyToolUi(parsed.tool, parsed.subtab, { scrollTop: false });
   });
 }
 
@@ -366,11 +687,11 @@ function openGeminiModal() {
     box.classList.add("hidden");
     box.classList.remove("error");
   }
-  $("#geminiModalBackdrop")?.classList.remove("hidden");
+  openModalWithHistory("gemini", $("#geminiModalBackdrop"));
 }
 
 function closeGeminiModal() {
-  $("#geminiModalBackdrop")?.classList.add("hidden");
+  closeModalWithHistory($("#geminiModalBackdrop"));
 }
 
 function initGeminiSettings() {
@@ -477,7 +798,7 @@ function initMobileAccess() {
   const contentEl = $("#mobileAccessContent");
 
   function closeModal() {
-    backdrop?.classList.add("hidden");
+    closeModalWithHistory(backdrop);
   }
 
   $("#mobileModalCloseBtn")?.addEventListener("click", closeModal);
@@ -491,7 +812,7 @@ function initMobileAccess() {
   });
 
   $("#mobileAccessBtn")?.addEventListener("click", async () => {
-    backdrop?.classList.remove("hidden");
+    openModalWithHistory("mobile", backdrop);
     contentEl.innerHTML = `<div class="muted small">Membuat QR Code akses HP...</div>`;
     try {
       const res = await fetch("/api/network/mobile-access");
@@ -947,12 +1268,16 @@ function initMediaDownloader() {
     cookieClearBtn.classList.add("hidden");
   });
 
-  // Auto-open cookie hint panel when user pastes a /stories/ URL
+  // Auto-open cookie hint panel when user pastes a /stories/ URL; clear stale error on empty
   urlInput.addEventListener("input", () => {
-    if (urlInput.value.toLowerCase().includes("/stories/")) {
+    const val = urlInput.value.trim();
+    if (!val) clearMediaError();
+    if (val.toLowerCase().includes("/stories/")) {
       $("#mediaCookieDetails").open = true;
     }
   });
+
+  $("#mediaPasteBtn")?.addEventListener("click", () => pasteIntoUrlInput(urlInput));
 
   itemSelect.addEventListener("change", () => {
     const idx = Number(itemSelect.value);
@@ -1857,6 +2182,11 @@ function initPhotoDownloader() {
       inspectBtn.textContent = "Cari Foto";
     }
   }
+
+  urlInput.addEventListener("input", () => {
+    if (!urlInput.value.trim()) clearErr();
+  });
+  $("#photoPasteBtn")?.addEventListener("click", () => pasteIntoUrlInput(urlInput));
 
   inspectBtn.addEventListener("click", inspect);
   urlInput.addEventListener("keydown", (e) => {
@@ -3010,19 +3340,23 @@ function initGpaCalculator() {
         .join("");
 
       row.innerHTML = `
-        <input type="text" class="input" value="${escapeHtml(course.name)}" placeholder="Nama Mata Kuliah" />
-        <input type="number" class="input" min="1" max="12" value="${course.sks}" />
-        <select class="input">${opts}</select>
-        <button class="mini-btn danger" title="Hapus">✕</button>
+        <input type="text" class="input gpa-course-name" value="${escapeHtml(course.name)}" placeholder="Nama Mata Kuliah" />
+        <input type="number" class="input gpa-course-sks" min="1" max="12" value="${course.sks}" />
+        <select class="input gpa-course-grade">${opts}</select>
+        <button type="button" class="mini-btn danger gpa-course-del" title="Hapus">✕</button>
       `;
 
-      const [nameInput, sksInput, gradeSelect, delBtn] = row.children;
+      const nameInput = row.querySelector(".gpa-course-name");
+      const sksInput = row.querySelector(".gpa-course-sks");
+      const gradeSelect = row.querySelector(".gpa-course-grade");
+      const delBtn = row.querySelector(".gpa-course-del");
       nameInput.oninput = () => { courses[idx].name = nameInput.value; compute(); };
       sksInput.oninput = () => { courses[idx].sks = Number(sksInput.value); compute(); };
       gradeSelect.onchange = () => { courses[idx].grade = gradeSelect.value; compute(); };
       delBtn.onclick = () => { courses.splice(idx, 1); render(); };
       rowsEl.appendChild(row);
     });
+    enhanceClearableInputs(rowsEl);
     compute();
   }
 
@@ -3169,6 +3503,7 @@ function initPomodoroAndTasks() {
     tasks.unshift({ title, due: $("#taskDueInput").value, done: false });
     $("#taskTitleInput").value = "";
     $("#taskDueInput").value = "";
+    syncAllClearButtons($("#taskForm"));
     renderTasks();
   });
   renderTasks();
@@ -3260,6 +3595,8 @@ function initTextTools() {
       } else if (op === "clear") {
         area.value = "";
       }
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      syncClearButtonFor(area);
       updateStats();
     });
   });
@@ -3288,9 +3625,9 @@ function formatDurationShort(sec) {
 }
 
 function initWritingStudio() {
-  // Tab switching
+  // Tab switching (routes through history so Refresh preserves active tab & Phone Back switches cleanly!)
   $$(".writing-tab").forEach((btn) => {
-    btn.addEventListener("click", () => setWritingSubTab(btn.dataset.wtab));
+    btn.addEventListener("click", () => setWritingSubTab(btn.dataset.wtab, true));
   });
 
   // Sync Writing Studio engine toggle with global Gemini settings
@@ -3348,10 +3685,12 @@ function initWritingStudio() {
   $("#sumClearBtn").addEventListener("click", () => {
     sumInput.value = "";
     sumOutput.value = "";
+    sumInput.dispatchEvent(new Event("input", { bubbles: true }));
     sumStatsRow.classList.add("hidden");
     sumKeywordsWrap.classList.add("hidden");
     sumOutputMeta.textContent = "Belum ada hasil — klik Ringkas Teks di sebelah kiri";
     [sumCopyBtn, sumDownloadBtn, sumToParaBtn, sumToAiBtn].forEach((b) => (b.disabled = true));
+    syncAllClearButtons($("#wtab-summarize"));
     updateSumInputMeta();
   });
 
@@ -3363,6 +3702,7 @@ function initWritingStudio() {
       "Namun, tantangan terbesar yang dihadapi mahasiswa adalah distraksi notifikasi media sosial yang memutus fokus belajar setiap 6 hingga 10 menit. " +
       "Oleh karena itu, penerapan teknik manajemen waktu seperti Pomodoro 25 menit fokus dan 5 menit istirahat sangat direkomendasikan untuk menjaga konsistensi belajar. " +
       "Kesimpulannya, kombinasi catatan ringkas, latihan aktif, dan pembatasan distraksi digital merupakan kunci utama meraih prestasi akademik yang stabil.";
+    sumInput.dispatchEvent(new Event("input", { bubbles: true }));
     updateSumInputMeta();
   });
 
@@ -3390,6 +3730,7 @@ function initWritingStudio() {
       const data = await res.json();
 
       sumOutput.value = data.summary || "";
+      sumOutput.dispatchEvent(new Event("input", { bubbles: true }));
       const st = data.stats || {};
       const engLabel = data.engine === "gemini" ? `✨ ${data.model || "Gemini AI"}` : "Mesin Built-in";
       const langText = data.language_label || (data.language || "id").toUpperCase();
@@ -3476,10 +3817,12 @@ function initWritingStudio() {
   $("#paraClearBtn").addEventListener("click", () => {
     paraInput.value = "";
     paraOutput.value = "";
+    paraInput.dispatchEvent(new Event("input", { bubbles: true }));
     paraDiffBox.innerHTML = `<span class="muted small">Hasil parafrase beserta kata-kata yang berubah akan disorot di sini...</span>`;
     paraOutputMeta.textContent = "Belum diproses";
     paraVariation = 0;
     [paraCopyBtn, paraToAiBtn, paraUseAsInputBtn].forEach((b) => (b.disabled = true));
+    syncAllClearButtons($("#wtab-paraphrase"));
     updateParaInputMeta();
   });
 
@@ -3488,6 +3831,7 @@ function initWritingStudio() {
       "Karena penggunaan media sosial sangat banyak di kalangan mahasiswa, hal ini memiliki pengaruh yang besar terhadap cara belajar mereka (Sugiyono, 2022). " +
       "Selain itu, mahasiswa bisa menggunakan internet untuk mencari informasi dengan cepat. " +
       "Oleh karena itu, sangat penting untuk mengatur waktu belajar dengan baik agar hasil ujian tetap bagus.";
+    paraInput.dispatchEvent(new Event("input", { bubbles: true }));
     paraVariation = 0;
     updateParaInputMeta();
   });
@@ -3519,6 +3863,7 @@ function initWritingStudio() {
       const data = await res.json();
 
       paraOutput.value = data.paraphrased || "";
+      paraOutput.dispatchEvent(new Event("input", { bubbles: true }));
       const segs = Array.isArray(data.diff_segments) ? data.diff_segments : [];
       if (segs.length) {
         paraDiffBox.innerHTML = segs
@@ -3566,6 +3911,7 @@ function initWritingStudio() {
   paraUseAsInputBtn.addEventListener("click", () => {
     if (!paraOutput.value.trim()) return;
     paraInput.value = paraOutput.value;
+    paraInput.dispatchEvent(new Event("input", { bubbles: true }));
     paraVariation += 1;
     updateParaInputMeta();
     showToast("Hasil dipindahkan ke Teks Asli — siap diparafrase ulang!", "info");
@@ -3589,6 +3935,7 @@ function initWritingStudio() {
   $("#aiPasteBtn").addEventListener("click", () => pasteInto(aiInput));
   $("#aiClearBtn").addEventListener("click", () => {
     aiInput.value = "";
+    aiInput.dispatchEvent(new Event("input", { bubbles: true }));
     aiEmptyState.classList.remove("hidden");
     aiResultWrap.classList.add("hidden");
     aiSentenceCard.classList.add("hidden");
@@ -3604,6 +3951,7 @@ function initWritingStudio() {
       "Di sisi lain, muncul tantangan dan peluang baru terkait etika akademik serta orisinalitas karya ilmiah. " +
       "Oleh karena itu, penting bagi perguruan tinggi untuk menerapkan langkah strategis yang berkelanjutan guna menavigasi kompleksitas transformasi digital ini. " +
       "Kesimpulannya, sinergi antara pendidik dan teknologi menjadi kunci utama untuk mencapai kualitas pembelajaran yang unggul.";
+    aiInput.dispatchEvent(new Event("input", { bubbles: true }));
     updateAiInputMeta();
   });
 
@@ -3613,6 +3961,7 @@ function initWritingStudio() {
       "Awalnya aku kira kuesionernya rusak, eh pas dicek ulang, Google Form-nya lupa dicentang wajib isi di pertanyaan nomor 7 sampai 12! " +
       "Ya sudah, akhirnya kami keliling lagi ke kantin fakultas buat cari 18 mahasiswa tambahan. Capek sih, jujur, apalagi hujan deras banget sore itu. " +
       "Untungnya dosen pembimbing mau kasih perpanjangan dua hari, jadi kami masih sempat olah datanya pakai SPSS sebelum presentasi hari Jumat.";
+    aiInput.dispatchEvent(new Event("input", { bubbles: true }));
     updateAiInputMeta();
   });
 
@@ -3781,4 +4130,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initPomodoroAndTasks();
   initTextTools();
   initWritingStudio();
+  enhanceClearableInputs(document);
+  initSessionDraftPersistence();
+  syncAllClearButtons(document);
 });

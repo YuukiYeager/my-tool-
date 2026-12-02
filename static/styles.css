@@ -320,6 +320,116 @@ code {
   min-width: 0;
 }
 
+#globalSearch::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.input-clear-inline {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.input-clear-inline:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.input-clear-inline:active {
+  transform: scale(0.92);
+}
+
+/* Universal instant-clear X wrapper for all inputs & textareas */
+.input-clear-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  display: block;
+}
+
+.url-row > .input-clear-wrap,
+.task-form > .input-clear-wrap,
+.writing-gemini-row > .input-clear-wrap {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.url-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.input-clear-wrap > .input.has-clear-btn {
+  padding-right: 40px !important;
+}
+
+.input-clear-wrap > textarea.input.has-clear-btn {
+  padding-right: 44px !important;
+}
+
+.input-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.input-clear-wrap.is-textarea > .input-clear-btn {
+  top: 10px;
+  right: 12px;
+  transform: none;
+}
+
+.input-clear-btn:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.input-clear-btn:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+.input-clear-wrap.is-textarea > .input-clear-btn:active {
+  transform: scale(0.92);
+}
+
+.input-clear-btn.hidden {
+  display: none !important;
+}
+
+body.modal-open {
+  overflow: hidden;
+}
+
 .icon-btn {
   width: 38px;
   height: 38px;
@@ -2186,6 +2296,19 @@ code {
   .url-row,
   .task-form {
     flex-direction: column;
+  }
+
+  .url-row > .input-clear-wrap,
+  .task-form > .input-clear-wrap {
+    flex: none;
+    width: 100%;
+  }
+
+  .url-row-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
   }
 
   .date-input {
