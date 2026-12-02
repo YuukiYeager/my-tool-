@@ -55,6 +55,57 @@ function triggerDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+async function copyImageBlobToClipboard(blob) {
+  if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+    throw new Error("Browser tidak mendukung salin gambar langsung ke clipboard.");
+  }
+  // Clipboard API requires image/png for universal browser support
+  let pngBlob = blob;
+  if (blob.type !== "image/png") {
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    canvas.getContext("2d").drawImage(bmp, 0, 0);
+    pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  }
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+}
+
+async function readImagesFromClipboard() {
+  if (!navigator.clipboard || !navigator.clipboard.read) {
+    throw new Error("Gunakan shortcut Ctrl+V langsung pada halaman ini untuk menempel gambar.");
+  }
+  const items = await navigator.clipboard.read();
+  const files = [];
+  let idx = 1;
+  for (const item of items) {
+    const imgType = item.types.find((t) => t.startsWith("image/"));
+    if (imgType) {
+      const blob = await item.getType(imgType);
+      const ext = imgType.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      files.push(new File([blob], `clipboard-${Date.now()}-${idx++}.${ext}`, { type: imgType }));
+    }
+  }
+  return files;
+}
+
+function getActiveToolId() {
+  const active = $(".tool-panel.active");
+  return active ? active.id.replace("panel-", "") : "dashboard";
+}
+
+function bindDirectionToggle(btnSelector, textareaEl) {
+  $$(btnSelector).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$(btnSelector).forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const dirVal = btn.dataset.pdfDir || btn.dataset.textDir || "auto";
+      textareaEl.setAttribute("dir", dirVal);
+    });
+  });
+}
+
 function filenameFromDisposition(header, fallback) {
   if (!header) return fallback;
   const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i);
@@ -422,6 +473,41 @@ function initPdfSplitAndImg2Pdf() {
     renderImgs();
   });
 
+  $("#img2pdfPasteBtn").addEventListener("click", async () => {
+    try {
+      const pasted = await readImagesFromClipboard();
+      if (!pasted.length) {
+        showToast("Tidak ada gambar di clipboard. Copy gambar atau screenshot dulu!", "error");
+        return;
+      }
+      imgFiles.push(...pasted);
+      renderImgs();
+      showToast(`${pasted.length} gambar dari clipboard ditambahkan ke Foto ke PDF!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  window.addEventListener("paste", (e) => {
+    if (getActiveToolId() !== "pdf-split") return;
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgs = items
+      .filter((it) => it.type.startsWith("image/"))
+      .map((it, i) => {
+        const blob = it.getAsFile();
+        return blob
+          ? new File([blob], `clipboard-${Date.now()}-${i + 1}.png`, { type: blob.type || "image/png" })
+          : null;
+      })
+      .filter(Boolean);
+    if (imgs.length) {
+      e.preventDefault();
+      imgFiles.push(...imgs);
+      renderImgs();
+      showToast(`${imgs.length} gambar di-paste ke Foto ke PDF!`, "success");
+    }
+  });
+
   clearBtn.addEventListener("click", () => {
     imgFiles = [];
     renderImgs();
@@ -637,9 +723,15 @@ function initPdfExtract() {
   let file = null;
   const textBtn = $("#pdfExtractTextBtn");
   const imgBtn = $("#pdfExtractImagesBtn");
+  const previewImgBtn = $("#pdfExtractPreviewImgBtn");
   const resultWrap = $("#pdfExtractResultWrap");
   const outputArea = $("#pdfExtractOutput");
   const statsEl = $("#pdfExtractStats");
+  const imgPreviewWrap = $("#pdfImagesPreviewWrap");
+  const imgGrid = $("#pdfImagesGrid");
+  const imgCountEl = $("#pdfImagesPreviewCount");
+
+  bindDirectionToggle(".pdf-dir-btn", outputArea);
 
   bindDropzone($("#pdfExtractDropzone"), $("#pdfExtractFileInput"), (files) => {
     const f = files[0];
@@ -651,13 +743,16 @@ function initPdfExtract() {
     $("#pdfExtractFileLabel").textContent = `📄 ${f.name} (${formatBytes(f.size)})`;
     textBtn.disabled = false;
     imgBtn.disabled = false;
+    previewImgBtn.disabled = false;
     resultWrap.classList.add("hidden");
+    imgPreviewWrap.classList.add("hidden");
   });
 
   textBtn.addEventListener("click", async () => {
     if (!file) return;
     const fd = new FormData();
     fd.append("file", file);
+    fd.append("optimize_arabic", "true");
     textBtn.disabled = true;
     textBtn.textContent = "Mengekstrak...";
     try {
@@ -665,7 +760,9 @@ function initPdfExtract() {
       if (!res.ok) throw new Error(await parseErrorResponse(res));
       const data = await res.json();
       outputArea.value = data.full_text || "(Tidak ada teks terbaca — mungkin PDF ini berupa hasil scan gambar.)";
-      statsEl.textContent = `${data.page_count} halaman • ${data.word_count.toLocaleString("id-ID")} kata`;
+      statsEl.textContent = `${data.page_count} halaman • ${data.word_count.toLocaleString("id-ID")} kata${data.has_arabic ? " • Teks Arab Dioptimalkan" : ""}`;
+      outputArea.setAttribute("dir", "auto");
+      $$(".pdf-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.pdfDir === "auto"));
       resultWrap.classList.remove("hidden");
       showToast("Teks PDF berhasil diekstrak!", "success");
     } catch (err) {
@@ -673,6 +770,84 @@ function initPdfExtract() {
     } finally {
       textBtn.textContent = "📝 Ekstrak Teks";
       textBtn.disabled = !file;
+    }
+  });
+
+  async function optimizePdfArabic(reverseVisual) {
+    const val = outputArea.value;
+    if (!val.trim()) return;
+    try {
+      const res = await fetch("/api/text/optimize-arabic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: val, reverse_visual: reverseVisual }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      outputArea.value = data.text;
+      showToast(reverseVisual ? "Urutan teks Arab dibalik & dirapikan!" : "Teks Arab & tanda baca dirapikan!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  $("#pdfFixArabicBtn").addEventListener("click", () => optimizePdfArabic(false));
+  $("#pdfReverseArabicBtn").addEventListener("click", () => optimizePdfArabic(true));
+
+  previewImgBtn.addEventListener("click", async () => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    previewImgBtn.disabled = true;
+    previewImgBtn.textContent = "Memuat gambar...";
+    try {
+      const res = await fetch("/api/pdf/extract-images-preview", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      const images = data.images || [];
+      if (!images.length) {
+        showToast("Tidak ditemukan gambar di dalam PDF ini.", "error");
+        return;
+      }
+      imgCountEl.textContent = images.length;
+      imgGrid.innerHTML = "";
+      images.forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "photo-card";
+        card.innerHTML = `
+          <div class="photo-thumb-wrap">
+            <img src="${item.data_url}" alt="${escapeHtml(item.name)}" loading="lazy" />
+          </div>
+          <div class="photo-card-body">
+            <div>
+              <div class="photo-card-title">${escapeHtml(item.name)}</div>
+              <div class="muted tiny">Hal. ${item.page} • ${escapeHtml(item.dimensions)}</div>
+            </div>
+            <div class="inline-btns">
+              <button type="button" class="btn btn-secondary btn-sm" data-act="copy">📋 Salin</button>
+              <a class="btn btn-primary btn-sm" href="${item.data_url}" download="${escapeHtml(item.name)}">⬇️</a>
+            </div>
+          </div>
+        `;
+        card.querySelector('[data-act="copy"]').addEventListener("click", async () => {
+          try {
+            const resp = await fetch(item.data_url);
+            const blob = await resp.blob();
+            await copyImageBlobToClipboard(blob);
+            showToast(`Gambar ${item.name} disalin ke clipboard!`, "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+        imgGrid.appendChild(card);
+      });
+      imgPreviewWrap.classList.remove("hidden");
+      showToast(`Menampilkan ${images.length} gambar dari PDF!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      previewImgBtn.textContent = "👁️ Preview & Salin Gambar";
+      previewImgBtn.disabled = !file;
     }
   });
 
@@ -861,25 +1036,75 @@ function initPhotoDownloader() {
 /* ==================== 5. IMAGE COMPRESSOR ==================== */
 function initImageTools() {
   let file = null;
+  let lastResultBlob = null;
+  let previewObjUrl = null;
   const submitBtn = $("#imgCompSubmitBtn");
   const qualityRange = $("#imgQualityRange");
   const qualityVal = $("#imgQualityVal");
   const resultBox = $("#imgCompResultBox");
+  const copyResultBtn = $("#imgCompCopyResultBtn");
+  const previewWrap = $("#imgCompPreviewWrap");
+  const previewEl = $("#imgCompPreviewEl");
+
+  function setSelectedImage(f, sourceLabel = "") {
+    if (!f || !f.type.startsWith("image/")) {
+      showToast("Pilih atau paste file gambar yang valid.", "error");
+      return;
+    }
+    file = f;
+    lastResultBlob = null;
+    copyResultBtn.classList.add("hidden");
+    $("#imgCompFileLabel").textContent = `🖼️ ${f.name} (${formatBytes(f.size)})${sourceLabel}`;
+    submitBtn.disabled = false;
+    resultBox.classList.add("hidden");
+    if (previewObjUrl) URL.revokeObjectURL(previewObjUrl);
+    previewObjUrl = URL.createObjectURL(f);
+    previewEl.src = previewObjUrl;
+    previewWrap.classList.remove("hidden");
+  }
 
   qualityRange.addEventListener("input", () => {
     qualityVal.textContent = qualityRange.value;
   });
 
   bindDropzone($("#imgCompDropzone"), $("#imgCompFileInput"), (files) => {
-    const f = files[0];
-    if (!f.type.startsWith("image/")) {
-      showToast("Pilih file gambar yang valid.", "error");
-      return;
+    setSelectedImage(files[0]);
+  });
+
+  $("#imgCompPasteBtn").addEventListener("click", async () => {
+    try {
+      const pasted = await readImagesFromClipboard();
+      if (!pasted.length) {
+        showToast("Tidak ada gambar di clipboard. Copy gambar atau screenshot dulu!", "error");
+        return;
+      }
+      setSelectedImage(pasted[0], " • dari Clipboard");
+      showToast("Gambar dari clipboard berhasil dimuat!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
     }
-    file = f;
-    $("#imgCompFileLabel").textContent = `🖼️ ${f.name} (${formatBytes(f.size)})`;
-    submitBtn.disabled = false;
-    resultBox.classList.add("hidden");
+  });
+
+  window.addEventListener("paste", (e) => {
+    if (getActiveToolId() !== "image-tools") return;
+    const item = Array.from(e.clipboardData?.items || []).find((it) => it.type.startsWith("image/"));
+    if (!item) return;
+    const blob = item.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+    const pastedFile = new File([blob], `clipboard-${Date.now()}.png`, { type: blob.type || "image/png" });
+    setSelectedImage(pastedFile, " • dari Clipboard");
+    showToast("Gambar berhasil di-paste dari clipboard!", "success");
+  });
+
+  copyResultBtn.addEventListener("click", async () => {
+    if (!lastResultBlob) return;
+    try {
+      await copyImageBlobToClipboard(lastResultBlob);
+      showToast("Gambar hasil kompresi disalin ke clipboard!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   });
 
   submitBtn.addEventListener("click", async () => {
@@ -901,6 +1126,8 @@ function initImageTools() {
       const dims = res.headers.get("X-Dimensions") || "";
       const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "optimized.webp");
       const blob = await res.blob();
+      lastResultBlob = blob;
+      copyResultBtn.classList.remove("hidden");
       triggerDownload(blob, name);
 
       resultBox.innerHTML = `✅ <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>) • Resolusi: ${dims}`;
@@ -922,10 +1149,22 @@ function initQrGenerator() {
   const btn = $("#qrGenerateBtn");
   const previewWrap = $("#qrPreviewWrap");
   const downloadLink = $("#qrDownloadLink");
+  const copyBtn = $("#qrCopyBtn");
   let currentUrl = null;
+  let currentBlob = null;
 
   sizeRange.addEventListener("input", () => {
     sizeVal.textContent = sizeRange.value;
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    if (!currentBlob) return;
+    try {
+      await copyImageBlobToClipboard(currentBlob);
+      showToast("QR Code disalin ke clipboard!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   });
 
   btn.addEventListener("click", async () => {
@@ -949,12 +1188,14 @@ function initQrGenerator() {
       });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
       const blob = await res.blob();
+      currentBlob = blob;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
       currentUrl = URL.createObjectURL(blob);
 
       previewWrap.innerHTML = `<img src="${currentUrl}" alt="Generated QR Code" />`;
       downloadLink.href = currentUrl;
       downloadLink.classList.remove("hidden");
+      copyBtn.classList.remove("hidden");
       showToast("QR Code siap digunakan!", "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -1333,6 +1574,7 @@ function initPomodoroAndTasks() {
 /* ==================== 10. WORD COUNTER & TEXT CLEANER ==================== */
 function initTextTools() {
   const area = $("#textToolArea");
+  bindDirectionToggle(".text-dir-btn", area);
 
   function updateStats() {
     const text = area.value;
@@ -1351,7 +1593,7 @@ function initTextTools() {
   area.addEventListener("input", updateStats);
 
   $$("[data-text-op]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const op = btn.dataset.textOp;
       const val = area.value;
       if (op === "clean-spaces") {
@@ -1363,6 +1605,29 @@ function initTextTools() {
           .replace(/\n{3,}/g, "\n\n")
           .trim();
         showToast("Spasi & baris patah dari PDF dirapikan!", "success");
+      } else if (op === "fix-arabic" || op === "reverse-arabic") {
+        if (!val.trim()) return;
+        try {
+          const res = await fetch("/api/text/optimize-arabic", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: val, reverse_visual: op === "reverse-arabic" }),
+          });
+          if (!res.ok) throw new Error(await parseErrorResponse(res));
+          const data = await res.json();
+          area.value = data.text;
+          showToast(
+            op === "reverse-arabic"
+              ? "Urutan teks Arab dibalik & tanda baca dirapikan!"
+              : "Teks Arab & tanda baca dirapikan!",
+            "success"
+          );
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      } else if (op === "strip-harakat") {
+        area.value = val.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, "");
+        showToast("Harakat / tashkeel dihapus!", "success");
       } else if (op === "upper") {
         area.value = val.toUpperCase();
       } else if (op === "lower") {

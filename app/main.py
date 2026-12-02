@@ -22,7 +22,9 @@ from app.services.media_service import (
     inspect_media,
 )
 from app.services.pdf_service import (
+    clean_arabic_text,
     compress_pdf,
+    extract_pdf_images_preview,
     extract_pdf_images_zip,
     extract_pdf_text,
     images_to_pdf,
@@ -287,12 +289,36 @@ def api_qr_generate(req: QrGenerateRequest) -> Response:
 
 
 @app.post("/api/pdf/extract-text")
-async def api_pdf_extract_text(file: UploadFile = File(...)) -> dict:
+async def api_pdf_extract_text(
+    file: UploadFile = File(...),
+    optimize_arabic: bool = Form(True),
+) -> dict:
     content = await file.read()
     try:
-        return await run_in_threadpool(extract_pdf_text, content)
+        return await run_in_threadpool(extract_pdf_text, content, optimize_arabic)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/pdf/extract-images-preview")
+async def api_pdf_extract_images_preview(file: UploadFile = File(...)) -> dict:
+    content = await file.read()
+    try:
+        items = await run_in_threadpool(extract_pdf_images_preview, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"count": len(items), "images": items}
+
+
+class ArabicOptimizeRequest(BaseModel):
+    text: str = Field(..., max_length=200000)
+    reverse_visual: bool = Field(default=False)
+
+
+@app.post("/api/text/optimize-arabic")
+def api_optimize_arabic(req: ArabicOptimizeRequest) -> dict:
+    cleaned = clean_arabic_text(req.text, reverse_visual=req.reverse_visual)
+    return {"text": cleaned}
 
 
 @app.post("/api/pdf/extract-images")

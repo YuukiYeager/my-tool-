@@ -292,8 +292,12 @@
 
               <div id="img2pdfDropzone" class="dropzone compact" tabindex="0">
                 <input id="img2pdfFileInput" type="file" accept="image/*" multiple hidden />
-                <div class="dropzone-title">Pilih beberapa gambar</div>
-                <div class="dropzone-sub">Mendukung JPG, PNG, WebP</div>
+                <div class="dropzone-title">Pilih, seret, atau tekan <strong>Ctrl+V</strong> untuk paste gambar</div>
+                <div class="dropzone-sub">Mendukung JPG, PNG, WebP &amp; Screenshot Clipboard</div>
+              </div>
+
+              <div class="inline-btns" style="margin-bottom: 10px;">
+                <button id="img2pdfPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Gambar dari Clipboard</button>
               </div>
 
               <div id="img2pdfFileList" class="file-list compact-list"></div>
@@ -332,16 +336,31 @@
             </div>
 
             <div class="action-bar">
+              <button id="pdfExtractPreviewImgBtn" class="btn btn-secondary" disabled>👁️ Preview &amp; Salin Gambar</button>
               <button id="pdfExtractImagesBtn" class="btn btn-secondary" disabled>🖼️ Unduh Semua Gambar (ZIP)</button>
               <button id="pdfExtractTextBtn" class="btn btn-primary" disabled>📝 Ekstrak Teks</button>
             </div>
 
             <div id="pdfExtractResultWrap" class="hidden" style="margin-top: 18px;">
-              <div class="section-head">
+              <div class="section-head" style="flex-wrap: wrap; gap: 8px;">
                 <span id="pdfExtractStats" class="muted small"></span>
-                <button id="pdfExtractCopyBtn" class="btn btn-secondary btn-sm">📋 Salin Semua Teks</button>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <button type="button" class="btn btn-ghost btn-sm pdf-dir-btn active" data-pdf-dir="auto">Auto</button>
+                  <button type="button" class="btn btn-ghost btn-sm pdf-dir-btn" data-pdf-dir="ltr">LTR (Kiri→Kanan)</button>
+                  <button type="button" class="btn btn-ghost btn-sm pdf-dir-btn" data-pdf-dir="rtl">RTL (Kanan→Kiri)</button>
+                  <button id="pdfFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
+                  <button id="pdfReverseArabicBtn" type="button" class="btn btn-secondary btn-sm">🔄 Balik Arab</button>
+                  <button id="pdfExtractCopyBtn" class="btn btn-primary btn-sm">📋 Salin Teks</button>
+                </div>
               </div>
-              <textarea id="pdfExtractOutput" rows="10" class="input text-area-lg" readonly></textarea>
+              <textarea id="pdfExtractOutput" rows="11" dir="auto" class="input text-area-lg bidi-text" readonly></textarea>
+            </div>
+
+            <div id="pdfImagesPreviewWrap" class="hidden" style="margin-top: 20px;">
+              <div class="section-head">
+                <h4>🖼️ Gambar di Dalam PDF (<span id="pdfImagesPreviewCount">0</span>)</h4>
+              </div>
+              <div id="pdfImagesGrid" class="photo-grid"></div>
             </div>
           </div>
         </section>
@@ -504,8 +523,17 @@
             <div id="imgCompDropzone" class="dropzone" tabindex="0">
               <input id="imgCompFileInput" type="file" accept="image/*" hidden />
               <div class="dropzone-icon">🖼️</div>
-              <div class="dropzone-title">Klik atau seret 1 gambar ke sini</div>
-              <div id="imgCompFileLabel" class="dropzone-sub">JPG, PNG, WebP, BMP</div>
+              <div class="dropzone-title">Klik, seret 1 gambar, atau tekan <strong>Ctrl+V</strong> untuk paste dari clipboard</div>
+              <div id="imgCompFileLabel" class="dropzone-sub">JPG, PNG, WebP, BMP &amp; Screenshot Clipboard</div>
+            </div>
+
+            <div class="inline-btns" style="margin-top: 12px;">
+              <button id="imgCompPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Gambar dari Clipboard</button>
+              <button id="imgCompCopyResultBtn" type="button" class="btn btn-secondary btn-sm hidden">📋 Salin Gambar Hasil ke Clipboard</button>
+            </div>
+
+            <div id="imgCompPreviewWrap" class="img-preview-box hidden">
+              <img id="imgCompPreviewEl" alt="Preview gambar" />
             </div>
 
             <div class="three-col" style="margin-top: 16px;">
@@ -576,7 +604,10 @@
               <div id="qrPreviewWrap" class="qr-box">
                 <span class="muted">Preview QR Code akan muncul di sini</span>
               </div>
-              <a id="qrDownloadLink" class="btn btn-secondary hidden" download="qrcode-mytool.png">⬇️ Unduh PNG</a>
+              <div class="inline-btns">
+                <button id="qrCopyBtn" type="button" class="btn btn-secondary hidden">📋 Salin Gambar</button>
+                <a id="qrDownloadLink" class="btn btn-primary hidden" download="qrcode-mytool.png">⬇️ Unduh PNG</a>
+              </div>
             </div>
           </div>
         </section>
@@ -797,7 +828,10 @@
 
           <div class="card">
             <div class="text-toolbar">
-              <button class="btn btn-secondary btn-sm" data-text-op="clean-spaces">Rapikan Spasi &amp; Enter PDF</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="clean-spaces">Rapikan Spasi PDF</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="fix-arabic">✨ Rapikan Arab &amp; Tanda Baca</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="reverse-arabic">🔄 Balik Arab (PDF Terbalik)</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="strip-harakat">🧹 Hapus Harakat</button>
               <button class="btn btn-secondary btn-sm" data-text-op="sentence">Sentence case</button>
               <button class="btn btn-secondary btn-sm" data-text-op="title">Title Case</button>
               <button class="btn btn-secondary btn-sm" data-text-op="upper">UPPERCASE</button>
@@ -805,7 +839,13 @@
               <button class="btn btn-ghost btn-sm" data-text-op="copy">📋 Salin</button>
               <button class="btn btn-ghost btn-sm" data-text-op="clear">Hapus</button>
             </div>
-            <textarea id="textToolArea" rows="11" class="input text-area-lg" placeholder="Tempel teks esai, abstrak, atau hasil copy-paste dari PDF di sini..."></textarea>
+            <div class="text-dir-bar">
+              <span class="muted tiny">Arah teks:</span>
+              <button type="button" class="mini-btn text-dir-btn active" data-text-dir="auto">Auto (Per Paragraf)</button>
+              <button type="button" class="mini-btn text-dir-btn" data-text-dir="ltr">LTR (Kiri → Kanan)</button>
+              <button type="button" class="mini-btn text-dir-btn" data-text-dir="rtl">RTL (Kanan → Kiri)</button>
+            </div>
+            <textarea id="textToolArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel teks esai, abstrak, teks Arab, atau hasil copy-paste dari PDF di sini..."></textarea>
           </div>
         </section>
       </main>

@@ -228,3 +228,43 @@ def test_photo_inspect_blocks_local_ssrf() -> None:
     assert res.status_code == 400
     res2 = _request("POST", "/api/photo/inspect", json={"url": "not-a-url"})
     assert res2.status_code == 400
+
+
+def test_arabic_text_optimization_and_pdf_image_preview() -> None:
+    # Presentation forms + messy punctuation spacing
+    messy = "السَّلَامُ عَلَيْكُمْ ، كَيْفَ حَالُكُمْ ؟ ( مَرْحَبًا )"
+    res = _request("POST", "/api/text/optimize-arabic", json={"text": messy, "reverse_visual": False})
+    assert res.status_code == 200
+    cleaned = res.json()["text"]
+    assert "عَلَيْكُمْ، كَيْفَ" in cleaned
+    assert "حَالُكُمْ؟" in cleaned
+    assert "(مَرْحَبًا)" in cleaned
+
+    # Reversed visual Arabic from PDF
+    rev_res = _request("POST", "/api/text/optimize-arabic", json={"text": "ةيبرعلا", "reverse_visual": True})
+    assert rev_res.status_code == 200
+    assert rev_res.json()["text"] == "العربية"
+
+    # PDF image preview endpoint
+    img = _make_sample_image(300, 200, "PNG")
+    res_pdf = _request(
+        "POST",
+        "/api/pdf/from-images",
+        files=[("files", ("p.png", img, "image/png"))],
+        data={"page_size": "fit"},
+    )
+    prev = _request(
+        "POST",
+        "/api/pdf/extract-images-preview",
+        files={"file": ("p.pdf", res_pdf.content, "application/pdf")},
+    )
+    assert prev.status_code == 200
+    body = prev.json()
+    assert body["count"] >= 1
+    assert body["images"][0]["data_url"].startswith("data:image/png;base64,")
+
+
+def test_vercel_entrypoint_imports_cleanly() -> None:
+    from api.index import app as vercel_app
+
+    assert vercel_app is app

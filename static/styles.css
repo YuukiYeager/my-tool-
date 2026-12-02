@@ -1087,6 +1087,57 @@ body {
   line-height: 1.6;
 }
 
+.bidi-text {
+  unicode-bidi: plaintext;
+  text-align: start;
+  font-family: "Segoe UI", "Traditional Arabic", "Sakkal Majalla", "Amiri", Tahoma, system-ui, sans-serif;
+  line-height: 1.9;
+  font-size: 1rem;
+}
+
+.bidi-text[dir="ltr"] {
+  unicode-bidi: isolate;
+  text-align: left;
+}
+
+.bidi-text[dir="rtl"] {
+  unicode-bidi: isolate;
+  text-align: right;
+}
+
+.text-dir-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mini-btn.active,
+.pdf-dir-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.img-preview-box {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  justify-content: center;
+}
+
+.img-preview-box img {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
 /* Toast */
 .toast-container {
   position: fixed;

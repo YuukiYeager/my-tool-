@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import io
+import re
+import unicodedata
 import zipfile
 from typing import Iterable
 
@@ -222,8 +225,91 @@ def images_to_pdf(files: Iterable[tuple[str, bytes]], page_size: str = "fit") ->
     return output.getvalue()
 
 
-def extract_pdf_text(pdf_bytes: bytes) -> dict:
-    """Extract clean text page-by-page from a PDF."""
+ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+ARABIC_PRES_FORM_RE = re.compile(r"[\uFB50-\uFDFF\uFE70-\uFEFF]")
+ARABIC_HARAKAT_RE = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]")
+ARABIC_RUN_RE = re.compile(r"([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+(?:[\s\u0640\u060C\u061B\u061F]+[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+)*)")
+
+MIRROR_BRACKETS = str.maketrans("()[]{}<>«»", ")(][}{><»«")
+
+
+def _reverse_arabic_visual_run(run: str) -> str:
+    """Reverse a visually-ordered Arabic run while keeping combining harakat attached to their base letters."""
+    # Group each base character with its trailing combining marks first
+    clusters: list[str] = []
+    for ch in run:
+        if clusters and unicodedata.combining(ch):
+            clusters[-1] += ch
+        else:
+            clusters.append(ch)
+    clusters.reverse()
+    return "".join(clusters)
+
+
+def clean_arabic_text(text: str, reverse_visual: bool = False) -> str:
+    """Normalize Arabic PDF text: fix Presentation Forms, harakat, spacing, and punctuation."""
+    if not text:
+        return ""
+
+    # 1. Remove zero-width/BiDi control artifacts that cause broken cursor & punctuation placement
+    cleaned = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", text)
+
+    # 2. Detect if raw text relies heavily on Arabic Presentation Forms (classic visual-order PDF sign)
+    pres_count = len(ARABIC_PRES_FORM_RE.findall(cleaned))
+    arabic_total = len(ARABIC_CHAR_RE.findall(cleaned))
+    auto_visual = reverse_visual or (arabic_total >= 4 and pres_count >= max(3, int(arabic_total * 0.45)))
+
+    # 3. Convert Arabic Presentation Forms A/B (e.g. ﻻ, ﺏ, ﺕ) to canonical logical Arabic letters
+    #    Use NFKC per-character only on presentation forms so Latin superscripts/fractions stay intact
+    out_chars: list[str] = []
+    for ch in cleaned:
+        code = ord(ch)
+        if (0xFB50 <= code <= 0xFDFF) or (0xFE70 <= code <= 0xFEFF):
+            out_chars.append(unicodedata.normalize("NFKC", ch))
+        else:
+            out_chars.append(ch)
+    cleaned = "".join(out_chars)
+
+    # 4. If visual-order Arabic from PDF was detected, reverse Arabic runs to logical order
+    if auto_visual:
+        fixed_lines: list[str] = []
+        for line in cleaned.splitlines():
+            if ARABIC_CHAR_RE.search(line):
+                # If the whole line is primarily Arabic, reverse word/char visual order cleanly
+                latin_chars = len(re.findall(r"[A-Za-z]", line))
+                ar_chars = len(ARABIC_CHAR_RE.findall(line))
+                if ar_chars > latin_chars * 2:
+                    rev_line = _reverse_arabic_visual_run(line).translate(MIRROR_BRACKETS)
+                    # Keep multi-digit numbers in logical left-to-right digit order
+                    rev_line = re.sub(r"\d+(?:[.,:/-]\d+)*", lambda m: m.group(0)[::-1], rev_line)
+                    fixed_lines.append(rev_line)
+                else:
+                    fixed_lines.append(
+                        ARABIC_RUN_RE.sub(lambda m: _reverse_arabic_visual_run(m.group(0)), line)
+                    )
+            else:
+                fixed_lines.append(line)
+        cleaned = "\n".join(fixed_lines)
+
+    # 5. Fix stray spaces around Arabic & standard punctuation
+    #    - Remove space BEFORE punctuation: "كلمة ،" -> "كلمة،"
+    cleaned = re.sub(r"[ \t]+([،؛؟.,:!])", r"\1", cleaned)
+    #    - Ensure single space AFTER Arabic punctuation when followed by a word
+    cleaned = re.sub(r"([،؛؟])([^\s\d\"')\]»])", r"\1 \2", cleaned)
+    #    - Fix spaces inside parentheses/brackets: "( كلمة )" -> "(كلمة)"
+    cleaned = re.sub(r"\([ \t]+", "(", cleaned)
+    cleaned = re.sub(r"[ \t]+\)", ")", cleaned)
+    #    - Fix standalone spaces between an Arabic letter and a combining harakat
+    cleaned = re.sub(r"([\u0621-\u064A])[ \t]+([\u064B-\u065F\u0670])", r"\1\2", cleaned)
+    #    - Collapse excess horizontal whitespace
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+
+    return cleaned.strip()
+
+
+def extract_pdf_text(pdf_bytes: bytes, optimize_arabic: bool = True) -> dict:
+    """Extract clean text page-by-page from a PDF, with Arabic normalization & BiDi optimization."""
     try:
         reader = PdfReader(io.BytesIO(pdf_bytes))
         if reader.is_encrypted:
@@ -235,8 +321,14 @@ def extract_pdf_text(pdf_bytes: bytes) -> dict:
 
     pages_text: list[dict] = []
     full_parts: list[str] = []
+    has_arabic = False
     for idx, page in enumerate(reader.pages, start=1):
-        txt = (page.extract_text() or "").strip()
+        raw_txt = (page.extract_text() or "").strip()
+        if ARABIC_CHAR_RE.search(raw_txt):
+            has_arabic = True
+            txt = clean_arabic_text(raw_txt) if optimize_arabic else raw_txt
+        else:
+            txt = raw_txt
         pages_text.append({"page": idx, "text": txt})
         if txt:
             full_parts.append(f"--- Halaman {idx} ---\n{txt}")
@@ -246,9 +338,54 @@ def extract_pdf_text(pdf_bytes: bytes) -> dict:
     return {
         "page_count": len(reader.pages),
         "word_count": words,
+        "has_arabic": has_arabic,
         "full_text": full_text,
         "pages": pages_text,
     }
+
+
+def extract_pdf_images_preview(pdf_bytes: bytes, limit: int = 20) -> list[dict]:
+    """Extract embedded images from a PDF as base64 PNG data URLs for in-browser preview & clipboard copy."""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    previews: list[dict] = []
+    for p_idx, page in enumerate(reader.pages, start=1):
+        try:
+            for i_idx, img_obj in enumerate(page.images, start=1):
+                if len(previews) >= limit:
+                    return previews
+                try:
+                    with Image.open(io.BytesIO(img_obj.data)) as pil_img:
+                        w, h = pil_img.size
+                        out = io.BytesIO()
+                        # Keep preview reasonable while crisp for copy/download
+                        copy_img = pil_img.copy()
+                        if max(copy_img.size) > 1600:
+                            copy_img.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                        if copy_img.mode not in ("RGB", "RGBA"):
+                            copy_img = copy_img.convert("RGB")
+                        copy_img.save(out, format="PNG")
+                        b64 = base64.b64encode(out.getvalue()).decode("ascii")
+                        previews.append(
+                            {
+                                "page": p_idx,
+                                "name": f"hal{p_idx}_gambar{i_idx}.png",
+                                "dimensions": f"{w}x{h}",
+                                "data_url": f"data:image/png;base64,{b64}",
+                            }
+                        )
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return previews
 
 
 def extract_pdf_images_zip(pdf_bytes: bytes) -> tuple[bytes, int]:
