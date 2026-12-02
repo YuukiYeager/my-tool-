@@ -2,9 +2,16 @@
 <html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#6366f1" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MyTool" />
   <title>MyTool — Student Utility Hub</title>
+  <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
+  <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -119,6 +126,10 @@
             <span aria-hidden="true">🔍</span>
             <input id="globalSearch" type="search" placeholder="Cari alat (PDF, YouTube, IPK, Sitasi)..." />
           </div>
+          <button id="mobileAccessBtn" type="button" class="gemini-pill-btn" title="Buka MyTool di HP (Scan QR)">
+            <span>📱</span>
+            <span class="hide-xs">Buka di HP</span>
+          </button>
           <button id="geminiGlobalBtn" type="button" class="gemini-pill-btn" title="Pengaturan & Tes Koneksi Gemini AI">
             <span class="gemini-dot"></span>
             <span id="geminiGlobalBtnLabel">Gemini AI</span>
@@ -443,26 +454,16 @@
               <button id="ocrClearImgBtn" type="button" class="btn btn-ghost btn-sm hidden">✕ Hapus Gambar</button>
             </div>
 
-            <div class="two-col-tight" style="margin-top: 14px;">
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="ocrLangSelect">Bahasa Teks di Gambar</label>
-                <select id="ocrLangSelect" class="input">
-                  <option value="ind+eng">🇮🇩🇬🇧 Indonesia + Inggris (Rekomendasi)</option>
-                  <option value="ind">🇮🇩 Bahasa Indonesia saja</option>
-                  <option value="eng">🇬🇧 English saja</option>
-                  <option value="ara">🇸🇦 Bahasa Arab (العربية)</option>
-                  <option value="ara+ind">🇸🇦🇮🇩 Campuran Arab + Indonesia</option>
-                  <option value="ara+eng">🇸🇦🇬🇧 Campuran Arab + Inggris</option>
-                </select>
+            <div class="form-group" style="margin-top: 14px;">
+              <div class="section-head" style="margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                <label class="field-label" for="ocrPsmSelect" style="margin-bottom: 0;">Mode Tata Letak Gambar</label>
+                <span class="badge badge-muted">🌐 Auto Deteksi Bahasa (ID • EN • Arab • Campuran)</span>
               </div>
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="ocrPsmSelect">Mode Tata Letak Gambar</label>
-                <select id="ocrPsmSelect" class="input">
-                  <option value="3">Otomatis (Dokumen, Slide &amp; Poster)</option>
-                  <option value="6">Blok Paragraf Rapi (Buku / Artikel)</option>
-                  <option value="11">Teks Tersebar (Poster Bergambar / Meme)</option>
-                </select>
-              </div>
+              <select id="ocrPsmSelect" class="input">
+                <option value="3">Otomatis (Dokumen, Slide &amp; Poster)</option>
+                <option value="6">Blok Paragraf Rapi (Buku / Artikel)</option>
+                <option value="11">Teks Tersebar (Poster Bergambar / Meme)</option>
+              </select>
             </div>
 
             <div class="ocr-toggles" style="margin-top: 12px; gap: 6px;">
@@ -777,20 +778,12 @@
           </div>
 
           <div class="card">
-            <div class="two-col-tight">
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="recTitleInput">Mata Kuliah / Judul Pertemuan</label>
-                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pertemuan 6" />
+            <div class="form-group" style="margin-top: 0;">
+              <div class="section-head" style="margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                <label class="field-label" for="recTitleInput" style="margin-bottom: 0;">Mata Kuliah / Judul Pertemuan</label>
+                <span class="badge badge-muted">🌐 Auto Bahasa &amp; Slang (Indo • Inggris • Arab • Campuran)</span>
               </div>
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="recLangSelect">Bahasa Dosen</label>
-                <select id="recLangSelect" class="input">
-                  <option value="id-ID">🇮🇩 Bahasa Indonesia</option>
-                  <option value="en-US">🇬🇧 English (US)</option>
-                  <option value="ar-SA">🇸🇦 Bahasa Arab (العربية)</option>
-                  <option value="ms-MY">🇲🇾 Bahasa Melayu</option>
-                </select>
-              </div>
+              <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pertemuan 6" />
             </div>
 
             <div class="rec-studio">
@@ -1211,10 +1204,10 @@
 
                 <div class="writing-meta-bar">
                   <span id="sumInputMeta" class="muted tiny">0 kata • 0 kalimat</span>
-                  <span class="muted tiny">Min. 10 kata</span>
+                  <span class="muted tiny">🌐 Auto Bahasa (ID • EN • Arab • Slang)</span>
                 </div>
 
-                <div class="three-col" style="margin-top: 12px;">
+                <div class="two-col-tight" style="margin-top: 12px;">
                   <div class="form-group" style="margin-top: 0;">
                     <label class="field-label" for="sumLengthSelect">Panjang Ringkasan</label>
                     <select id="sumLengthSelect" class="input">
@@ -1230,15 +1223,6 @@
                       <option value="paragraph">Paragraf Ringkas</option>
                       <option value="key_takeaways">Inti Utama + Poin</option>
                       <option value="study_qa">🎓 Catatan Ujian + Q&amp;A (Gemini)</option>
-                    </select>
-                  </div>
-                  <div class="form-group" style="margin-top: 0;">
-                    <label class="field-label" for="sumLangSelect">Bahasa</label>
-                    <select id="sumLangSelect" class="input">
-                      <option value="auto" selected>Auto Deteksi</option>
-                      <option value="id">Indonesia</option>
-                      <option value="en">English</option>
-                      <option value="ar">Bahasa Arab</option>
                     </select>
                   </div>
                 </div>
@@ -1304,14 +1288,6 @@
                     <option value="light">Ringan (Aman &amp; Minimal)</option>
                     <option value="medium" selected>Sedang (Rekomendasi)</option>
                     <option value="strong">Kuat (Maksimal Unik)</option>
-                  </select>
-                </div>
-                <div class="form-group" style="margin-top: 0;">
-                  <label class="field-label" for="paraLangSelect">Bahasa</label>
-                  <select id="paraLangSelect" class="input">
-                    <option value="auto" selected>Auto Deteksi</option>
-                    <option value="id">Indonesia</option>
-                    <option value="en">English</option>
                   </select>
                 </div>
                 <div class="para-action-btns">
@@ -1381,11 +1357,7 @@
 
                 <div class="writing-meta-bar">
                   <span id="aiInputMeta" class="muted tiny">0 kata • 0 kalimat</span>
-                  <select id="aiLangSelect" class="input" style="width: auto; padding: 4px 10px; font-size: 0.8rem;">
-                    <option value="auto" selected>Auto Bahasa</option>
-                    <option value="id">Indonesia</option>
-                    <option value="en">English</option>
-                  </select>
+                  <span class="muted tiny">🌐 Auto Bahasa (ID • EN • Arab • Slang)</span>
                 </div>
 
                 <button id="aiRunBtn" type="button" class="btn btn-primary full">🕵️ Analisis &amp; Cek AI Sekarang</button>
@@ -1463,6 +1435,29 @@
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- Mobile Access QR Modal -->
+  <div id="mobileModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobileModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="section-head" style="margin-bottom: 12px;">
+        <div>
+          <h3 id="mobileModalTitle" style="margin-bottom: 2px;">📱 Buka MyTool di HP</h3>
+          <p class="muted tiny">Scan QR dengan kamera HP — lalu pilih <strong>Tambahkan ke Layar Utama</strong> agar tampil seperti aplikasi asli!</p>
+        </div>
+        <button id="mobileModalCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+
+      <div id="mobileAccessContent" class="mobile-access-grid">
+        <div class="muted small">Memuat alamat akses &amp; QR Code...</div>
+      </div>
+
+      <div class="info-note" style="margin-top: 14px;">
+        💡 <strong>Tips HP:</strong><br />
+        • <strong>Pakai di Kampus / Data Seluler + Rekam Mikrofon HP:</strong> pakai link <strong>Online HTTPS (Render)</strong> — browser HP mewajibkan HTTPS untuk izin mikrofon.<br />
+        • <strong>Pakai di Rumah (1 WiFi dengan PC):</strong> scan <strong>WiFi Lokal</strong> (super cepat &amp; langsung memakai Gemini <code>.env</code> PC). Jika diblokir Windows Firewall, izinkan port <code>8000</code>.
+      </div>
     </div>
   </div>
 

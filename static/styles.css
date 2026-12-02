@@ -1447,7 +1447,7 @@ body {
 
 .para-controls-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 0.8fr auto;
+  grid-template-columns: 1.4fr 1fr auto;
   gap: 12px;
   align-items: end;
 }
@@ -1772,6 +1772,92 @@ body {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   max-height: 92vh;
   overflow-y: auto;
+}
+
+.modal-card-wide {
+  max-width: 720px;
+}
+
+.mobile-access-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.qr-access-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.qr-access-card.primary-card {
+  border-color: rgba(16, 185, 129, 0.48);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.qr-access-card img {
+  width: 148px;
+  height: 148px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+}
+
+.qr-access-url {
+  font-size: 0.76rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .hide-xs {
+    display: none;
+  }
+
+  .search-box {
+    width: 118px;
+  }
+
+  .gemini-pill-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .writing-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .writing-tab {
+    flex: 1;
+    padding: 8px 6px;
+    font-size: 0.8rem;
+    text-align: center;
+  }
+
+  .two-col-tight {
+    grid-template-columns: 1fr;
+  }
+
+  .rec-controls .btn,
+  .para-action-btns .btn {
+    flex: 1 1 auto;
+  }
+
+  .para-action-btns {
+    width: 100%;
+  }
+
+  .card {
+    padding: 16px;
+  }
 }
 
 /* Toast */

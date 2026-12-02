@@ -620,3 +620,46 @@ def test_gemini_endpoints_and_hybrid_integration(monkeypatch) -> None:
     assert hb["engine"] == "gemini-hybrid"
     assert hb["model"] == "gemini-3.5-flash-lite"
     assert "simetris" in (hb["gemini_note"] or "")
+
+
+def test_auto_language_slang_bank_and_mobile_access() -> None:
+    from app.services.slang_bank import detect_language_info, normalize_spoken_transcript
+
+    # Auto language detection (Arabic, English slang, Indonesian slang, Mixed)
+    assert detect_language_info("السلام عليكم ورحمة الله وبركاته هذا نص عربي")["code"] == "ar"
+    assert detect_language_info("tbh I kinda wanna cram for the stats exam tonight")["code"] == "en"
+    assert detect_language_info("jujurly aku mager bgt nugas matkul ini soalnya ribet")["code"] == "id"
+    mixed = detect_language_info("Assalamualaikum teman-teman, hari ini kita bahas السلام عليكم di kelas")
+    assert mixed["is_mixed"] is True
+
+    # Spoken transcript cleanup preserves meaning while tidying campus/Islamic terms
+    spoken = "assalamu alaikum teman teman, hari ini kita bahas mat kul dan dos bing sebelum u t s serta dead line p d f"
+    cleaned_spoken = normalize_spoken_transcript(spoken)
+    assert "Assalamualaikum" in cleaned_spoken
+    assert "matkul" in cleaned_spoken
+    assert "dosbing" in cleaned_spoken
+    assert "UTS" in cleaned_spoken
+    assert "PDF" in cleaned_spoken
+
+    # Paraphraser upgrades Indonesian everyday/slang into formal academic Indonesian automatically!
+    slang_text = "aku ngerasa matkul ini ribet bgt, soalnya dosennya ngomong cepet dan ga bisa diikuti."
+    res_para = _request(
+        "POST",
+        "/api/writing/paraphrase",
+        json={"text": slang_text, "mode": "academic", "strength": "strong", "language": "auto"},
+    )
+    assert res_para.status_code == 200
+    pb = res_para.json()
+    assert pb["language"] == "id"
+    assert pb["language_label"] == "Indonesia"
+    assert "mata kuliah" in pb["paraphrased"].lower()
+    assert any(p in pb["paraphrased"].lower() for p in ("tidak dapat", "belum mampu"))
+    assert "merasa" in pb["paraphrased"].lower() or "menilai" in pb["paraphrased"].lower()
+
+    # Mobile access QR endpoint returns valid PNG data URLs
+    res_mob = _request("GET", "/api/network/mobile-access")
+    assert res_mob.status_code == 200
+    mb = res_mob.json()
+    assert mb["render_url"].startswith("https://")
+    assert mb["render_qr"].startswith("data:image/png;base64,")
+    assert mb["vercel_qr"].startswith("data:image/png;base64,")

@@ -469,6 +469,91 @@ function initGeminiSettings() {
   syncAllGeminiControls();
 }
 
+/* ==================== MOBILE ACCESS QR MODAL ==================== */
+function initMobileAccess() {
+  const backdrop = $("#mobileModalBackdrop");
+  const contentEl = $("#mobileAccessContent");
+
+  function closeModal() {
+    backdrop?.classList.add("hidden");
+  }
+
+  $("#mobileModalCloseBtn")?.addEventListener("click", closeModal);
+  backdrop?.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeModal();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && backdrop && !backdrop.classList.contains("hidden")) {
+      closeModal();
+    }
+  });
+
+  $("#mobileAccessBtn")?.addEventListener("click", async () => {
+    backdrop?.classList.remove("hidden");
+    contentEl.innerHTML = `<div class="muted small">Membuat QR Code akses HP...</div>`;
+    try {
+      const res = await fetch("/api/network/mobile-access");
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+
+      const cards = [];
+      if (data.local_url && data.local_qr) {
+        cards.push({
+          title: "📶 WiFi Lokal (PC Ini)",
+          sub: "1 jaringan WiFi dengan PC • Super cepat & langsung pakai Gemini .env",
+          url: data.local_url,
+          qr: data.local_qr,
+          primary: true,
+        });
+      }
+      if (data.render_url && data.render_qr) {
+        cards.push({
+          title: "🌐 Online Full (Render HTTPS)",
+          sub: "Buka di mana saja (kuota data / kampus) • Mendukung mic HP & audio",
+          url: data.render_url,
+          qr: data.render_qr,
+          primary: !data.local_url,
+        });
+      }
+      if (data.vercel_url && data.vercel_qr) {
+        cards.push({
+          title: "⚡ Online Cepat (Vercel HTTPS)",
+          sub: "Instan untuk Ringkas, Parafrase, Cek AI, PDF, OCR, IPK & Sitasi",
+          url: data.vercel_url,
+          qr: data.vercel_qr,
+          primary: false,
+        });
+      }
+
+      contentEl.innerHTML = cards
+        .map(
+          (c) => `
+          <div class="qr-access-card ${c.primary ? "primary-card" : ""}">
+            <strong class="small">${escapeHtml(c.title)}</strong>
+            <img src="${c.qr}" alt="QR Code ${escapeHtml(c.title)}" />
+            <div class="muted tiny">${escapeHtml(c.sub)}</div>
+            <div class="qr-access-url">${escapeHtml(c.url)}</div>
+            <div class="inline-btns" style="margin-top: 2px;">
+              <button type="button" class="mini-btn" data-copy-url="${escapeHtml(c.url)}">📋 Salin Link</button>
+              <a class="mini-btn" href="${escapeHtml(c.url)}" target="_blank" rel="noopener">↗ Buka</a>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+
+      contentEl.querySelectorAll("[data-copy-url]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          navigator.clipboard.writeText(btn.dataset.copyUrl);
+          showToast("Link berhasil disalin! Kirim ke WA / buka di browser HP.", "success");
+        });
+      });
+    } catch (err) {
+      contentEl.innerHTML = `<div class="error-banner">${escapeHtml(err.message)}</div>`;
+    }
+  });
+}
+
 async function checkServerHealth() {
   const badge = $("#serverStatusBadge");
   try {
@@ -1400,7 +1485,6 @@ function initImageOcr() {
   const fileLabel = $("#ocrFileLabel");
   const clearImgBtn = $("#ocrClearImgBtn");
   const runBtn = $("#ocrRunBtn");
-  const langSelect = $("#ocrLangSelect");
   const psmSelect = $("#ocrPsmSelect");
   const filterNoiseCheck = $("#ocrFilterNoiseCheck");
   const bestModelCheck = $("#ocrBestModelCheck");
@@ -1513,16 +1597,15 @@ function initImageOcr() {
     const useGeminiOcr = Boolean(ocrUseGeminiCheck?.checked && isGeminiAvailable());
 
     try {
-      const lang = langSelect.value || "ind+eng";
       if (useGeminiOcr) {
-        statusLabel.textContent = "🧠 Membaca gambar dengan Gemini Vision OCR...";
+        statusLabel.textContent = "🧠 Membaca gambar dengan Gemini Vision OCR (auto bahasa)...";
         percentLabel.textContent = "40%";
         progressFill.style.width = "40%";
         try {
           const gCfg = getGeminiPayload();
           const fd = new FormData();
           fd.append("file", currentFile);
-          fd.append("language", lang);
+          fd.append("language", "auto");
           fd.append("gemini_tier", gCfg.gemini_tier);
           if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
           const res = await fetch("/api/ocr/gemini", { method: "POST", body: fd });
@@ -1534,7 +1617,8 @@ function initImageOcr() {
 
           outputArea.value = data.text || "(Tidak ada teks terbaca dari gambar ini.)";
           const finalWords = data.word_count || 0;
-          resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • ✨ Gemini Vision OCR (${data.model || "gemini"})`;
+          const langBadge = data.language_label ? ` • 🌐 ${data.language_label}` : "";
+          resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • ✨ Gemini Vision OCR (${data.model || "gemini"})${langBadge}`;
           outputArea.setAttribute("dir", "auto");
           $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
           resultWrap.classList.remove("hidden");
@@ -1545,11 +1629,12 @@ function initImageOcr() {
         }
       }
 
-      statusLabel.textContent = "Memuat engine OCR (Tesseract.js)...";
+      statusLabel.textContent = "Memuat engine OCR multi-bahasa (Tesseract.js)...";
       percentLabel.textContent = "5%";
       progressFill.style.width = "5%";
 
       const Tesseract = await loadTesseractJs();
+      const lang = "ind+eng+ara";
       const psm = psmSelect.value || "3";
       const useBest = bestModelCheck.checked;
       const sourceInput = await preprocessImageForOcr(currentFile, enhanceCheck.checked);
@@ -1978,7 +2063,6 @@ function initQrGenerator() {
 /* ==================== 6B. ADAPTIVE AUTO-GAIN LECTURE RECORDER & AUDIO COMPRESSOR ==================== */
 function initLectureRecorder() {
   const titleInput = $("#recTitleInput");
-  const langSelect = $("#recLangSelect");
   const statusPill = $("#recStatusPill");
   const statusText = $("#recStatusText");
   const autoGainBadge = $("#recAutoGainBadge");
@@ -2218,7 +2302,7 @@ function initLectureRecorder() {
 
         const fd = new FormData();
         fd.append("file", new File([seg.blob], `bagian-${i + 1}.webm`, { type: seg.blob.type || "audio/webm" }));
-        fd.append("language", langSelect.value);
+        fd.append("language", "auto");
         fd.append("boost_audio", "true");
         fd.append("timestamp_offset", String(seg.startSec));
         fd.append("include_timestamps", "false");
@@ -2446,7 +2530,7 @@ function initLectureRecorder() {
     const gCfg = getGeminiPayload();
     const fd = new FormData();
     fd.append("file", audioFile);
-    fd.append("language", langSelect.value);
+    fd.append("language", "auto");
     fd.append("boost_audio", "true");
     fd.append("include_timestamps", tsCheck.checked ? "true" : "false");
     fd.append("use_gemini", recGeminiOn ? "true" : "false");
@@ -2484,8 +2568,9 @@ function initLectureRecorder() {
       transcriptArea.value += `${sep}${data.full_text}`;
       updateWordStats();
       const modelTag = data.engine === "gemini" ? ` • ✨ ${escapeHtml(data.model || "Gemini")}` : "";
+      const langTag = data.language_label ? ` • 🌐 ${escapeHtml(data.language_label)}` : "";
       if (resultBannerEl) {
-        resultBannerEl.innerHTML = `✅ Selesai dalam <strong>${elapsedSec}d</strong> • Durasi <strong>${escapeHtml(data.duration_string)}</strong> • <strong>${data.word_count} kata</strong>${data.boost_applied ? " • Isolasi Suara" : ""}${modelTag}`;
+        resultBannerEl.innerHTML = `✅ Selesai dalam <strong>${elapsedSec}d</strong> • Durasi <strong>${escapeHtml(data.duration_string)}</strong> • <strong>${data.word_count} kata</strong>${langTag}${modelTag}`;
         resultBannerEl.classList.remove("hidden");
       }
       transcriptArea.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -3295,7 +3380,7 @@ function initWritingStudio() {
           text,
           length: $("#sumLengthSelect").value,
           style: $("#sumStyleSelect").value,
-          language: $("#sumLangSelect").value,
+          language: "auto",
           ...getGeminiPayload(),
         }),
       });
@@ -3305,7 +3390,8 @@ function initWritingStudio() {
       sumOutput.value = data.summary || "";
       const st = data.stats || {};
       const engLabel = data.engine === "gemini" ? `✨ ${data.model || "Gemini AI"}` : "Mesin Built-in";
-      sumOutputMeta.textContent = `${st.summary_sentences || 0} poin/kalimat inti • ${engLabel} • Bahasa: ${(data.language || "id").toUpperCase()}`;
+      const langText = data.language_label || (data.language || "id").toUpperCase();
+      sumOutputMeta.textContent = `${st.summary_sentences || 0} poin/kalimat inti • ${engLabel} • 🌐 ${langText}`;
       $("#sumStatSaved").textContent = `-${st.reduction_percent ?? 0}%`;
       $("#sumStatWords").textContent = `${st.original_words ?? 0} → ${st.summary_words ?? 0}`;
       $("#sumStatTime").textContent = `${formatDurationShort(st.read_time_before_sec || 0)} → ${formatDurationShort(st.read_time_after_sec || 0)}`;
@@ -3422,7 +3508,7 @@ function initWritingStudio() {
           text,
           mode: $("#paraModeSelect").value,
           strength: $("#paraStrengthSelect").value,
-          language: $("#paraLangSelect").value,
+          language: "auto",
           variation: paraVariation,
           ...getGeminiPayload(),
         }),
@@ -3446,7 +3532,8 @@ function initWritingStudio() {
 
       const st = data.stats || {};
       const engLabel = data.engine === "gemini" ? `✨ ${data.model || "Gemini AI"}` : "Mesin Built-in";
-      paraOutputMeta.textContent = `${st.change_percent ?? 0}% kata berubah • ${st.paraphrased_words ?? 0} kata • ${engLabel} • Variasi #${(data.variation ?? 0) + 1}`;
+      const langText = data.language_label ? ` • 🌐 ${data.language_label}` : "";
+      paraOutputMeta.textContent = `${st.change_percent ?? 0}% berubah • ${st.paraphrased_words ?? 0} kata • ${engLabel}${langText} • Variasi #${(data.variation ?? 0) + 1}`;
       [paraCopyBtn, paraToAiBtn, paraUseAsInputBtn].forEach((b) => (b.disabled = false));
       syncParaViewMode();
       showToast(`Parafrase selesai (${st.change_percent ?? 0}% berubah)!`, "success");
@@ -3548,7 +3635,7 @@ function initWritingStudio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text,
-          language: $("#aiLangSelect").value,
+          language: "auto",
           ...getGeminiPayload(),
         }),
       });
@@ -3563,9 +3650,10 @@ function initWritingStudio() {
       verdictCard.className = `ai-verdict-card level-${lvl}`;
       const icon = lvl === "ai" ? "🔴" : lvl === "mixed" ? "🟡" : "🟢";
       const modeTag = data.engine === "gemini-hybrid" ? ` • ✨ Hybrid (${data.model || "Gemini"})` : " • Stylometry";
+      const langTag = data.language_label ? ` • 🌐 ${data.language_label}` : "";
       $("#aiVerdictLabel").textContent = `${icon} ${data.verdict}`;
       $("#aiConfidenceMeta").textContent =
-        `${data.stats?.word_count || 0} kata • ${data.stats?.sentence_count || 0} kalimat • Keyakinan: ${(data.confidence || "sedang").toUpperCase()}${modeTag}`;
+        `${data.stats?.word_count || 0} kata • ${data.stats?.sentence_count || 0} kalimat • Keyakinan: ${(data.confidence || "sedang").toUpperCase()}${langTag}${modeTag}`;
       $("#aiPercentBig").textContent = `${aiPct}%`;
       $("#aiMeterAiFill").style.width = `${aiPct}%`;
       $("#aiMeterHumanFill").style.width = `${humPct}%`;
@@ -3674,6 +3762,7 @@ function initWritingStudio() {
 document.addEventListener("DOMContentLoaded", () => {
   initNavigation();
   initGeminiSettings();
+  initMobileAccess();
   checkServerHealth();
   initPdfMerge();
   initPdfCompress();

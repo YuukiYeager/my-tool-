@@ -17,6 +17,16 @@ from app.services.gemini_service import (
     gemini_review_ai_style,
     resolve_gemini_key,
 )
+from app.services.slang_bank import (
+    EN_SLANG_PHRASES_TO_FORMAL,
+    EN_SLANG_TO_STANDARD,
+    ID_FORMAL_TO_CASUAL,
+    ID_SLANG_PHRASES_TO_FORMAL,
+    ID_SLANG_TO_STANDARD,
+    SLANG_STOPWORDS_EN,
+    SLANG_STOPWORDS_ID,
+    detect_language_info,
+)
 
 MAX_INPUT_CHARS = 200_000
 
@@ -647,20 +657,49 @@ TRANSITION_STARTERS_RE = re.compile(
 )
 
 ID_HUMAN_MARKERS_RE = re.compile(
-    r"\b(?:aku|menurutku|menurut saya pribadi|jujur|nggak|enggak|gak|ga|banget|kayak|kayaknya|"
-    r"soalnya|padahal|ternyata|sebenernya|sebenarnya sih|waktu itu|kemarin|tadi|gue|gw|nih|sih|"
-    r"dong|kok|deh|kan|yaudah|emang|bikin|pengalaman saya|rasa-rasanya|pas lagi|kalo|kalau menurutku)\b",
+    r"\b(?:aku|ak|menurutku|menurut saya pribadi|jujur|jujurly|nggak|enggak|gak|ga|gk|banget|bgt|"
+    r"kayak|kyk|kek|kayaknya|soalnya|padahal|ternyata|sebenernya|sebenarnya sih|waktu itu|kemarin|"
+    r"kemaren|tadi|gue|gw|gua|nih|sih|dong|deh|kan|kok|yaudah|emang|emg|bikin|pake|mager|gabut|"
+    r"kepo|baper|santuy|gercep|satset|ribet|gokil|mantul|nugas|ngampus|dosbing|matkul|kating|maba|"
+    r"keteteran|kepepet|gpp|gapapa|yaudah|wkwk|pengalaman saya|rasa-rasanya|pas lagi|kalo|klo|gtu|"
+    r"gitu|gini|doang|mulu|capek|males|susah|gampang|nyoba|benerin|dengerin|ngomong)\b",
     re.IGNORECASE,
 )
 
 EN_HUMAN_MARKERS_RE = re.compile(
     r"\b(?:honestly|personally|i think|i feel|in my experience|i noticed|i remember|last week|"
-    r"yesterday|kinda|sorta|pretty much|weirdly|actually,|don't|can't|won't|didn't|isn't|"
-    r"aren't|wasn't|weren't|i'm|i've|we're|they're|that's|it's|you'll)\b",
+    r"yesterday|kinda|sorta|gonna|wanna|gotta|dunno|tbh|imo|btw|idk|ngl|lowkey|highkey|legit|"
+    r"pretty much|weirdly|actually,|don't|can't|won't|didn't|isn't|aren't|wasn't|weren't|"
+    r"i'm|i've|we're|they're|that's|it's|you'll|awesome|super|totally|cram|chill|vibe|stuff)\b",
     re.IGNORECASE,
 )
 
 MARKDOWN_AI_LIST_RE = re.compile(r"(?:^|\n)\s*(?:[-*]|\d+\.)\s+\*\*[^*\n]{2,60}\*\*\s*[:—-]")
+
+# Merge expanded everyday & slang banks cleanly into stopwords and paraphraser dictionaries
+ID_STOPWORDS = ID_STOPWORDS | SLANG_STOPWORDS_ID
+EN_STOPWORDS = EN_STOPWORDS | SLANG_STOPWORDS_EN
+
+for _k, _v in ID_SLANG_PHRASES_TO_FORMAL.items():
+    ID_PHRASE_MAP["academic"].setdefault(_k, _v)
+    ID_PHRASE_MAP["standard"].setdefault(_k, _v)
+    ID_PHRASE_MAP["concise"].setdefault(_k, _v[:1])
+
+for _k, _v in ID_FORMAL_TO_CASUAL.items():
+    ID_PHRASE_MAP["casual"].setdefault(_k, _v)
+
+for _k, _v in ID_SLANG_TO_STANDARD.items():
+    ID_WORD_SYNONYMS["academic"].setdefault(_k, _v)
+    ID_WORD_SYNONYMS["standard"].setdefault(_k, _v)
+    ID_WORD_SYNONYMS["concise"].setdefault(_k, _v[:1])
+
+for _k, _v in EN_SLANG_PHRASES_TO_FORMAL.items():
+    EN_PHRASE_MAP["academic"].setdefault(_k, _v)
+    EN_PHRASE_MAP["standard"].setdefault(_k, _v)
+
+for _k, _v in EN_SLANG_TO_STANDARD.items():
+    EN_WORD_SYNONYMS["academic"].setdefault(_k, _v)
+    EN_WORD_SYNONYMS["standard"].setdefault(_k, _v)
 
 
 # ==================== CORE TEXT UTILITIES ====================
@@ -668,21 +707,7 @@ MARKDOWN_AI_LIST_RE = re.compile(r"(?:^|\n)\s*(?:[-*]|\d+\.)\s+\*\*[^*\n]{2,60}\
 
 def detect_language(text: str) -> str:
     """Detect whether text is primarily Indonesian ('id'), English ('en'), or Arabic ('ar')."""
-    if not text:
-        return "id"
-    ar_chars = len(re.findall(r"[\u0600-\u06FF]", text))
-    alpha_chars = len(re.findall(r"[A-Za-z\u0600-\u06FF]", text))
-    if alpha_chars > 0 and (ar_chars / alpha_chars) > 0.35:
-        return "ar"
-
-    tokens = re.findall(r"[a-zA-Z]+", text.lower())
-    if not tokens:
-        return "id"
-    id_hits = sum(1 for t in tokens if t in ID_STOPWORDS)
-    en_hits = sum(1 for t in tokens if t in EN_STOPWORDS)
-    if en_hits > id_hits * 1.15 and en_hits >= 2:
-        return "en"
-    return "id"
+    return str(detect_language_info(text)["code"])
 
 
 def split_sentences(text: str) -> list[str]:
@@ -795,9 +820,11 @@ def summarize_text(
     if orig_words < 10:
         raise ValueError("Masukkan minimal 10 kata agar teks dapat diringkas dengan baik.")
 
-    lang = detect_language(raw) if language == "auto" else language
+    lang_info = detect_language_info(raw)
+    lang = str(lang_info["code"]) if language == "auto" else language
     if lang not in {"id", "en", "ar"}:
-        lang = detect_language(raw)
+        lang = str(lang_info["code"])
+    lang_label_display = str(lang_info["label"]) if language == "auto" else {"id": "Indonesia", "en": "English", "ar": "Bahasa Arab"}[lang]
 
     length_mode = length if length in {"short", "medium", "detailed"} else "medium"
     style_mode = style if style in {"bullets", "paragraph", "key_takeaways", "study_qa"} else "bullets"
@@ -827,7 +854,8 @@ def summarize_text(
             "study_qa": "ringkasan poin kunci diikuti 3–4 pertanyaan & jawaban singkat (Q&A) untuk persiapan ujian",
         }[style_mode]
         prompt = (
-            f"Ringkas teks berikut dalam {lang_label} secara akurat, jelas, dan mudah dipelajari mahasiswa "
+            f"Deteksi otomatis bahasa asli teks (termasuk bahasa sehari-hari, slang/gaul, singkatan chat, "
+            f"istilah kuliah, maupun campuran Indonesia/Inggris/Arab) lalu ringkas dalam {lang_label} yang jelas dan rapi "
             f"tanpa menambah fakta baru. Panjang ringkasan: {len_desc}. Format output: {style_desc}. "
             f"Langsung berikan hasil ringkasannya saja tanpa kalimat pembuka/penutup.\n\n"
             f"TEKS:\n{raw[:36000]}"
@@ -847,6 +875,7 @@ def summarize_text(
                 "bullets": bullets,
                 "keywords": keywords,
                 "language": lang,
+                "language_label": lang_label_display,
                 "style": style_mode,
                 "length": length_mode,
                 "engine": "gemini",
@@ -996,6 +1025,7 @@ def summarize_text(
         "bullets": picked,
         "keywords": keywords,
         "language": lang,
+        "language_label": lang_label_display,
         "style": style_mode,
         "length": length_mode,
         "engine": "builtin",
@@ -1230,9 +1260,11 @@ def paraphrase_text(
     if orig_words < 4:
         raise ValueError("Masukkan minimal 4 kata agar teks dapat diparafrase.")
 
-    lang = detect_language(raw) if language == "auto" else language
-    if lang not in {"id", "en"}:
-        lang = "id"
+    lang_info = detect_language_info(raw)
+    lang = str(lang_info["code"]) if language == "auto" else language
+    if lang not in {"id", "en", "ar"}:
+        lang = str(lang_info["code"])
+    lang_label_display = str(lang_info["label"]) if language == "auto" else {"id": "Indonesia", "en": "English", "ar": "Bahasa Arab"}[lang]
 
     mode_key = mode if mode in {"academic", "standard", "concise", "casual"} else "academic"
     strength_key = strength if strength in {"light", "medium", "strong"} else "medium"
@@ -1240,15 +1272,16 @@ def paraphrase_text(
 
     api_key = resolve_gemini_key(gemini_api_key) if use_gemini else None
     if api_key:
-        lang_label = "Bahasa Indonesia" if lang == "id" else "English"
+        lang_label = {"id": "Bahasa Indonesia", "en": "English", "ar": "Bahasa Arab"}[lang]
         mode_desc = {
-            "academic": "akademik formal (baku, objektif, cocok untuk skripsi/jurnal ilmiah)",
+            "academic": "akademik formal (baku, objektif, rapi, ubah bahasa gaul/slang/singkatan menjadi bahasa ilmiah yang cocok untuk skripsi/jurnal)",
             "standard": "standar yang natural, mengalir alami seperti tulisan manusia tanpa frasa klise AI",
             "concise": "ringkas, padat, langsung ke inti tanpa kata bertele-tele",
-            "casual": "santai, luwes, komunikatif untuk presentasi atau catatan belajar",
+            "casual": "santai, bahasa sehari-hari yang luwes, akrab, dan mudah dipahami untuk presentasi atau catatan belajar",
         }[mode_key]
         prompt = (
-            f"Parafrase teks berikut dalam {lang_label} dengan gaya {mode_desc} "
+            f"Pahami konteks teks asli (termasuk bahasa sehari-hari, slang/gaul, singkatan chat, atau bahasa campuran) "
+            f"lalu parafrase dalam {lang_label} dengan gaya {mode_desc} "
             f"(tingkat perubahan: {strength_key}, variasi ke-{var_seed + 1}). "
             f"Pertahankan 100% makna asli, angka, kutipan langsung (\"...\"), dan sitasi seperti (Nama, Tahun). "
             f"Hindari frasa klise AI seperti 'tidak dapat dipungkiri' atau 'dalam era digital saat ini'. "
@@ -1262,6 +1295,7 @@ def paraphrase_text(
                 "paraphrased": ai_out,
                 "diff_segments": diff_segments,
                 "language": lang,
+                "language_label": lang_label_display,
                 "mode": mode_key,
                 "strength": strength_key,
                 "variation": var_seed,
@@ -1274,9 +1308,10 @@ def paraphrase_text(
                 },
             }
 
+    builtin_lang = "en" if lang == "en" else "id"
     paragraphs = raw.replace("\r\n", "\n").split("\n")
     rewritten_paras = [
-        _paraphrase_paragraph_builtin(p, lang, mode_key, strength_key, var_seed + i) if p.strip() else ""
+        _paraphrase_paragraph_builtin(p, builtin_lang, mode_key, strength_key, var_seed + i) if p.strip() else ""
         for i, p in enumerate(paragraphs)
     ]
     paraphrased = "\n".join(rewritten_paras).strip()
@@ -1286,6 +1321,7 @@ def paraphrase_text(
         "paraphrased": paraphrased,
         "diff_segments": diff_segments,
         "language": lang,
+        "language_label": lang_label_display,
         "mode": mode_key,
         "strength": strength_key,
         "variation": var_seed,
@@ -1331,9 +1367,12 @@ def detect_ai_text(
     if total_words < 15:
         raise ValueError("Masukkan minimal 15 kata (idealnya 60+ kata) agar analisis Cek AI cukup akurat.")
 
-    lang = detect_language(raw) if language == "auto" else language
-    if lang not in {"id", "en"}:
-        lang = "id"
+    lang_info = detect_language_info(raw)
+    detected_code = str(lang_info["code"])
+    lang = detected_code if language == "auto" else language
+    if lang not in {"id", "en", "ar"}:
+        lang = detected_code
+    lang_label_display = str(lang_info["label"]) if language == "auto" else {"id": "Indonesia", "en": "English", "ar": "Bahasa Arab"}[lang]
 
     sentences = split_sentences(raw)
     if not sentences:
@@ -1630,6 +1669,7 @@ def detect_ai_text(
         "verdict_level": verdict_level,
         "confidence": confidence,
         "language": lang,
+        "language_label": lang_label_display,
         "engine": engine_used,
         "model": model_used,
         "gemini_note": gemini_note,

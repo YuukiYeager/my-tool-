@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
+import socket
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -38,6 +40,7 @@ from app.services.pdf_service import (
     split_pdf,
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
+from app.services.slang_bank import detect_language_info
 from app.services.transcribe_service import compress_audio_file, transcribe_audio_file
 from app.services.writing_service import detect_ai_text, paraphrase_text, summarize_text
 
@@ -115,12 +118,56 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyTool — Student Utility Hub",
-        "version": "1.5.0",
+        "version": "1.6.0",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": has_deno(),
         "js_runtimes": js_runtimes,
         "server_cookies_configured": has_server_cookies(),
         "gemini_configured": has_server_gemini_key(),
+    }
+
+
+def _detect_lan_ip() -> str | None:
+    """Detect local WiFi/LAN IPv4 address for direct phone access on the same network."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.5)
+        try:
+            sock.connect(("8.8.8.8", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+        finally:
+            sock.close()
+    except OSError:
+        pass
+    return None
+
+
+@app.get("/api/network/mobile-access")
+def api_mobile_access(request: Request) -> dict:
+    """Return ready-to-scan QR codes & URLs for opening MyTool on a phone (Local WiFi + Online HTTPS)."""
+    is_cloud = bool(os.environ.get("VERCEL") or os.environ.get("RENDER"))
+    port = request.url.port or 8000
+    lan_ip = None if is_cloud else _detect_lan_ip()
+    local_url = f"http://{lan_ip}:{port}" if lan_ip else None
+
+    render_url = os.environ.get("MYTOOL_RENDER_URL", "https://mytool-hub.onrender.com").strip()
+    vercel_url = os.environ.get("MYTOOL_VERCEL_URL", "https://mytool-hush.vercel.app").strip()
+
+    def _qr_data_url(target_url: str) -> str:
+        png = generate_qr_code(target_url, box_size=7, fill_color="#0f172a", back_color="#ffffff")
+        return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+
+    return {
+        "is_cloud": is_cloud,
+        "lan_ip": lan_ip,
+        "local_url": local_url,
+        "local_qr": _qr_data_url(local_url) if local_url else None,
+        "render_url": render_url,
+        "render_qr": _qr_data_url(render_url),
+        "vercel_url": vercel_url,
+        "vercel_qr": _qr_data_url(vercel_url),
     }
 
 
@@ -404,7 +451,7 @@ def api_photo_download_zip(req: PhotoZipRequest) -> Response:
 @app.post("/api/transcribe/audio")
 async def api_transcribe_audio(
     file: UploadFile = File(...),
-    language: str = Form("id-ID"),
+    language: str = Form("auto"),
     boost_audio: bool = Form(True),
     timestamp_offset: int = Form(0),
     include_timestamps: bool = Form(True),
@@ -522,14 +569,17 @@ async def api_ocr_gemini(
             gemini_api_key,
             gemini_tier,
         )
-        if text and "ara" in language:
+        if text and ("ara" in language or any("\u0600" <= ch <= "\u06ff" for ch in text)):
             text = clean_arabic_text(text)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    lang_info = detect_language_info(text) if text.strip() else {"code": "id", "label": "Auto Deteksi"}
     return {
         "text": text,
         "engine": "gemini",
         "model": model,
+        "language": str(lang_info["code"]),
+        "language_label": str(lang_info["label"]),
         "word_count": len(text.split()) if text.strip() else 0,
     }
 

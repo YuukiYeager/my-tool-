@@ -21,6 +21,8 @@ from typing import Any
 from google import genai
 from google.genai import types
 
+from app.services.slang_bank import TRANSCRIBE_CUSTOM_VOCABULARY
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 # Fast failover model chains per user-selected tier.
@@ -231,13 +233,13 @@ def _audio_mime_from_path(audio_path: Path) -> str:
 
 def gemini_transcribe_audio(
     audio_path: Path,
-    language: str = "id-ID",
+    language: str = "auto",
     api_key: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """Transcribe speech audio accurately via `gemini-3.5-transcribe` (v1beta) with automatic fallback.
+    """Transcribe speech audio accurately via `gemini-3.5-transcribe` (v1beta) with auto-language & slang vocab.
 
-    Uses fast inline base64 for clips <= 10 MB and Files API upload (with automatic cleanup) for larger files.
-    Returns (transcript_text, model_used) or (None, None) if unavailable.
+    Uses `language_codes: []` (automatic 85+ language & code-switching detection for ID/EN/AR/campuran),
+    `mode: "smart"` (clean punctuation & self-correction), and `custom_vocabulary` for everyday/slang/campus terms.
     """
     key = resolve_gemini_key(api_key)
     if not key or not audio_path.is_file():
@@ -248,9 +250,9 @@ def gemini_transcribe_audio(
         return None, None
 
     mime_type = _audio_mime_from_path(audio_path)
-    lang_codes = [language] if language and "-" in language else []
+    lang_codes = [language] if (language and language != "auto" and "-" in language) else []
 
-    # Primary: dedicated `gemini-3.5-transcribe` on v1beta
+    # Primary: dedicated `gemini-3.5-transcribe` on v1beta with smart mode + slang/campus custom_vocabulary
     uploaded_file = None
     try:
         client_beta = _make_client(key, api_version="v1beta", timeout_ms=75_000)
@@ -261,21 +263,34 @@ def gemini_transcribe_audio(
             uploaded_file = client_beta.files.upload(file=str(audio_path))
             audio_input = [{"type": "audio", "uri": uploaded_file.uri, "mime_type": mime_type}]
 
-        gen_cfg: dict[str, Any] = {}
-        if lang_codes:
-            gen_cfg["transcription_config"] = {"language_codes": lang_codes}
-
-        kwargs: dict[str, Any] = {
-            "model": "gemini-3.5-transcribe",
-            "input": audio_input,
-            "store": False,
-        }
-        if gen_cfg:
-            kwargs["generation_config"] = gen_cfg
-
-        res = client_beta.interactions.create(**kwargs)
-        text = (res.output_text or "").strip()
-        return text, "gemini-3.5-transcribe"
+        # Try smart mode + custom vocabulary first; fall back cleanly to verbatim if needed
+        configs_to_try = [
+            {
+                "transcription_config": {
+                    "mode": "smart",
+                    "language_codes": lang_codes,
+                    "custom_vocabulary": TRANSCRIBE_CUSTOM_VOCABULARY,
+                }
+            },
+            {
+                "transcription_config": {
+                    "language_codes": lang_codes,
+                    "custom_vocabulary": TRANSCRIBE_CUSTOM_VOCABULARY,
+                }
+            },
+        ]
+        for gen_cfg in configs_to_try:
+            try:
+                res = client_beta.interactions.create(
+                    model="gemini-3.5-transcribe",
+                    input=audio_input,
+                    generation_config=gen_cfg,
+                    store=False,
+                )
+                text = (res.output_text or "").strip()
+                return text, "gemini-3.5-transcribe"
+            except Exception:
+                continue
     except Exception:
         pass
     finally:
@@ -290,20 +305,16 @@ def gemini_transcribe_audio(
         try:
             client = _make_client(key, timeout_ms=60_000)
             ab64 = base64.b64encode(audio_path.read_bytes()).decode("utf-8")
-            lang_name = {
-                "id-ID": "Bahasa Indonesia",
-                "en-US": "English",
-                "ar-SA": "Bahasa Arab",
-                "ms-MY": "Bahasa Melayu",
-            }.get(language, "sesuai bahasa pembicara")
             res = client.interactions.create(
                 model="gemini-3.5-flash-lite",
                 input=[
                     {
                         "type": "text",
                         "text": (
-                            f"Transkripsikan seluruh ucapan manusia dalam audio ini secara akurat dalam {lang_name} "
-                            f"dengan tanda baca rapi. Jika tidak ada suara manusia yang berbicara, balas kosong."
+                            "Deteksi otomatis bahasa pembicara (Indonesia, Inggris, Arab, Melayu, atau campuran "
+                            "termasuk bahasa sehari-hari, slang/gaul, istilah kuliah & ungkapan Arab). "
+                            "Transkripsikan seluruh ucapan manusia secara akurat dengan tanda baca rapi. "
+                            "Jika tidak ada suara manusia yang berbicara, balas kosong."
                         ),
                     },
                     {"type": "audio", "data": ab64, "mime_type": mime_type},

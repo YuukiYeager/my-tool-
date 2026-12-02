@@ -18,8 +18,10 @@ import speech_recognition as sr
 from app.services.gemini_service import gemini_transcribe_audio, resolve_gemini_key
 from app.services.media_service import get_ffmpeg_path
 from app.services.pdf_service import clean_arabic_text
+from app.services.slang_bank import detect_language_info, normalize_spoken_transcript
 
 SUPPORTED_LANGUAGES = {
+    "auto": "Auto Deteksi (Indonesia / Inggris / Arab / Campuran)",
     "id-ID": "Bahasa Indonesia",
     "en-US": "English (US)",
     "ar-SA": "Bahasa Arab (العربية)",
@@ -433,7 +435,7 @@ def _recognize_single_chunk(
     lang: str,
     timestamp_offset: int,
 ) -> tuple[int, dict | None, str | None]:
-    """Recognize a single PCM speech slice via Google Speech-to-Text with 1 automatic retry."""
+    """Recognize a single PCM speech slice via Google Speech-to-Text with auto-language fallback & slang cleanup."""
     recognizer = sr.Recognizer()
     audio_data = sr.AudioData(pcm_slice, rate, 2)
     abs_start = int(timestamp_offset + seg_start)
@@ -441,31 +443,35 @@ def _recognize_single_chunk(
     start_ts = _format_ts(abs_start)
     end_ts = _format_ts(abs_end)
 
+    # When language is "auto", try Indonesian first then fallback cleanly to English if unrecognized
+    langs_to_try = ["id-ID", "en-US"] if lang == "auto" else [lang]
     last_request_error: str | None = None
-    for attempt in range(2):
-        try:
-            text = recognizer.recognize_google(audio_data, language=lang)
-            text = (text or "").strip()
-            if text and lang.startswith("ar"):
-                text = clean_arabic_text(text)
-            if text:
-                return (
-                    idx,
-                    {
-                        "start_sec": abs_start,
-                        "start": start_ts,
-                        "end": end_ts,
-                        "text": text,
-                    },
-                    None,
-                )
-            return idx, None, None
-        except sr.UnknownValueError:
-            return idx, None, None
-        except sr.RequestError as exc:
-            last_request_error = str(exc)
-            if attempt == 0:
-                time.sleep(0.4)
+
+    for try_lang in langs_to_try:
+        for attempt in range(2):
+            try:
+                text = recognizer.recognize_google(audio_data, language=try_lang)
+                text = normalize_spoken_transcript((text or "").strip())
+                if text and (try_lang.startswith("ar") or any("\u0600" <= ch <= "\u06ff" for ch in text)):
+                    text = clean_arabic_text(text)
+                if text:
+                    return (
+                        idx,
+                        {
+                            "start_sec": abs_start,
+                            "start": start_ts,
+                            "end": end_ts,
+                            "text": text,
+                        },
+                        None,
+                    )
+                break
+            except sr.UnknownValueError:
+                break
+            except sr.RequestError as exc:
+                last_request_error = str(exc)
+                if attempt == 0:
+                    time.sleep(0.4)
 
     return idx, None, last_request_error
 
@@ -473,7 +479,7 @@ def _recognize_single_chunk(
 def transcribe_audio_file(
     audio_bytes: bytes,
     filename: str = "recording.wav",
-    language: str = "id-ID",
+    language: str = "auto",
     chunk_seconds: int = 18,
     boost_audio: bool = True,
     timestamp_offset: int = 0,
@@ -481,13 +487,13 @@ def transcribe_audio_file(
     use_gemini: bool = False,
     gemini_api_key: str | None = None,
 ) -> dict:
-    """Clean background noise quickly, isolate human speech, and transcribe via Gemini 3.5 Transcribe or parallel STT."""
+    """Clean background noise quickly, auto-detect language + slang/campus vocab, and transcribe accurately."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 50 * 1024 * 1024:
         raise ValueError("Ukuran file audio maksimal 50 MB.")
 
-    lang = language if language in SUPPORTED_LANGUAGES else "id-ID"
+    lang = language if language in SUPPORTED_LANGUAGES else "auto"
     tmp_dir = Path(tempfile.mkdtemp(prefix="mytool_stt_"))
 
     try:
@@ -512,6 +518,7 @@ def transcribe_audio_file(
         if not speech_spans:
             return {
                 "language": lang,
+                "language_label": "Auto Deteksi",
                 "duration_seconds": round(total_duration, 1),
                 "duration_string": _format_ts(int(total_duration)),
                 "boost_applied": noise_cleaned,
@@ -523,7 +530,7 @@ def transcribe_audio_file(
                 "full_text": "",
             }
 
-        # High-accuracy Gemini 3.5 Transcribe path (handles fast/quiet speech, mixed languages & technical terms!)
+        # High-accuracy Gemini 3.5 Transcribe path (auto-detects 85+ languages + everyday slang & campus terms!)
         if use_gemini and resolve_gemini_key(gemini_api_key):
             # Pack clean speech WAV into compact 32k mono MP3 (~240 KB/min) so even 30-min audio uploads fast!
             send_path = wav_path
@@ -541,8 +548,10 @@ def transcribe_audio_file(
 
             g_text, g_model = gemini_transcribe_audio(send_path, language=lang, api_key=gemini_api_key)
             if g_text is not None:
-                cleaned_text = clean_arabic_text(g_text) if (g_text and lang.startswith("ar")) else g_text
-                cleaned_text = cleaned_text.strip()
+                cleaned_text = normalize_spoken_transcript(g_text.strip())
+                if cleaned_text and any("\u0600" <= ch <= "\u06ff" for ch in cleaned_text):
+                    cleaned_text = clean_arabic_text(cleaned_text)
+                lang_info = detect_language_info(cleaned_text) if cleaned_text else {"code": "id", "label": "Auto Deteksi"}
                 start_ts = _format_ts(int(timestamp_offset))
                 end_ts = _format_ts(int(timestamp_offset + total_duration))
                 segments = (
@@ -553,7 +562,8 @@ def transcribe_audio_file(
                 full_text = f"[{start_ts}] {cleaned_text}" if (cleaned_text and include_timestamps) else cleaned_text
                 words = len(full_text.split()) if full_text.strip() else 0
                 return {
-                    "language": lang,
+                    "language": str(lang_info["code"]),
+                    "language_label": str(lang_info["label"]),
                     "duration_seconds": round(total_duration, 1),
                     "duration_string": _format_ts(int(total_duration)),
                     "boost_applied": noise_cleaned,
@@ -622,8 +632,10 @@ def transcribe_audio_file(
 
         full_text = "\n".join(transcript_lines)
         words = len(full_text.split()) if full_text.strip() else 0
+        lang_info = detect_language_info(full_text) if full_text.strip() else {"code": lang, "label": "Auto Deteksi"}
         return {
-            "language": lang,
+            "language": lang if lang != "auto" else str(lang_info["code"]),
+            "language_label": str(lang_info["label"]),
             "duration_seconds": round(total_duration, 1),
             "duration_string": _format_ts(int(total_duration)),
             "boost_applied": noise_cleaned,
