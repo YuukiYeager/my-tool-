@@ -322,22 +322,20 @@ def _build_attempt_strategies(
 
     if _is_youtube_url(url):
         if has_cookie:
+            # When cookies are explicitly configured (e.g. server secret on cloud hosting
+            # or user-uploaded cookies.txt), try PO-token-free tv_samsung FIRST so cloud
+            # servers (0.1 CPU) don't waste 40s on cookieless attempts that IP-block anyway!
             return [
-                (False, None),                    # Default + JS runtime (up to 4K)
-                (False, ["visionos"]),            # PO-token-free, JS-free, up to 4K
-                (False, ["ios_producer"]),        # PO-token-free, JS-free, up to 1080p
-                (True, ["tv_samsung"]),           # Supports cookies WITHOUT PO Token (up to 4K)!
-                (True, ["mweb"]),                 # Cookie-supported mobile web fallback
-                (True, None),                     # Default with user cookies
-                (False, ["tv_samsung"]),          # Cookieless tv_samsung (up to 4K)
-                (False, ["android_vr", "mweb"]),  # Mobile fallback
+                (True, ["tv_samsung"]),   # Supports cookies WITHOUT PO Token (up to 4K)
+                (False, ["visionos"]),    # Fast cookieless JS-free fallback (up to 4K)
+                (True, ["mweb"]),         # Mobile web with cookies
+                (False, None),            # Default + JS runtime
             ]
+        # Cookieless: try fast JS-free PO-token-free clients first, then default + JS runtime
         return [
-            (False, None),
-            (False, ["visionos"]),
-            (False, ["ios_producer"]),
-            (False, ["tv_samsung"]),
-            (False, ["android_vr", "mweb"]),
+            (False, ["visionos"]),        # Zero-JS, zero-PO-token, up to 4K (fast on 0.1 CPU!)
+            (False, ["ios_producer"]),    # Zero-JS, zero-PO-token, up to 1080p
+            (False, None),                # Default + Deno/Node
         ]
 
     if has_cookie:
