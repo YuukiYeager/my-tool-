@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.6.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.7.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -1536,7 +1536,7 @@
     <div class="modal-card">
       <div class="modal-head" style="margin-bottom: 12px;">
         <div style="min-width: 0; flex: 1 1 auto;">
-          <h3 id="geminiModalTitle" style="margin-bottom: 2px;">✨ Pengaturan Integrasi Gemini AI</h3>
+          <h3 id="geminiModalTitle" style="margin-bottom: 2px;">✨ Pengaturan Gemini AI</h3>
           <p class="muted tiny">Hubungkan 1x untuk mengoptimalkan Ringkas, Parafrase, Cek AI Hybrid, Transkrip Kuliah, &amp; OCR Vision.</p>
         </div>
         <button id="geminiModalCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
@@ -1570,12 +1570,12 @@
 
       <div id="geminiTestResultBox" class="result-banner hidden" style="margin-top: 12px;"></div>
 
-      <div class="action-bar" style="justify-content: space-between; flex-wrap: wrap;">
-        <button id="geminiGlobalClearBtn" type="button" class="btn btn-ghost btn-sm">Hapus Key Browser</button>
-        <div class="inline-btns">
+      <div class="gemini-modal-actions">
+        <div class="gemini-primary-btns">
           <button id="geminiGlobalTestBtn" type="button" class="btn btn-secondary">🧪 Tes Koneksi</button>
-          <button id="geminiGlobalSaveBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan</button>
+          <button id="geminiGlobalSaveBtn" type="button" class="btn btn-primary">💾 Simpan</button>
         </div>
+        <button id="geminiGlobalClearBtn" type="button" class="btn btn-ghost btn-sm gemini-clear-btn">🗑️ Hapus Key Browser</button>
       </div>
     </div>
   </div>
@@ -1585,12 +1585,14 @@
     <button type="button" class="bn-item active" data-bn="home"><span class="bn-ico">🏠</span><span>Beranda</span></button>
     <button type="button" class="bn-item" data-bn="menu"><span class="bn-ico">☰</span><span>Menu</span></button>
     <button type="button" class="bn-item" data-bn="search"><span class="bn-ico">🔍</span><span>Cari</span></button>
+    <button type="button" class="bn-item" data-bn="gemini"><span class="bn-ico">✨</span><span>Gemini</span></button>
+    <button type="button" class="bn-item" data-bn="mobile"><span class="bn-ico">📱</span><span>HP</span></button>
     <button type="button" class="bn-item" data-bn="top"><span class="bn-ico">⬆️</span><span>Atas</span></button>
   </nav>
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=2.6.0"></script>
-  <script src="/static/app.js?v=2.6.0"></script>
+  <script src="/static/preview.js?v=2.7.0"></script>
+  <script src="/static/app.js?v=2.7.0"></script>
 </body>
 </html>

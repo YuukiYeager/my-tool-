@@ -463,6 +463,12 @@ function initBottomNav() {
           /* ignore */
         }
       }
+    } else if (act === "gemini") {
+      if ($("#sidebar").classList.contains("open")) closeMobileSidebarUi();
+      $("#geminiGlobalBtn")?.click();
+    } else if (act === "mobile") {
+      if ($("#sidebar").classList.contains("open")) closeMobileSidebarUi();
+      $("#mobileAccessBtn")?.click();
     } else if (act === "top") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
