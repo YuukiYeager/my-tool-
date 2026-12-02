@@ -402,9 +402,28 @@ function initBottomNav() {
   let lastY = window.scrollY;
   let ticking = false;
   let typing = false;
+  let keyboardShrank = false;
+  const getViewportSize = () => ({
+    w: window.visualViewport ? Math.round(window.visualViewport.width) : window.innerWidth,
+    h: window.visualViewport ? Math.min(window.innerHeight, Math.round(window.visualViewport.height)) : window.innerHeight,
+  });
+  let { w: lastVw, h: maxVh } = getViewportSize();
+
+  const isKeyboardShrunk = () => {
+    const { w, h } = getViewportSize();
+    if (Math.abs(w - lastVw) > 60) {
+      lastVw = w;
+      maxVh = h;
+      keyboardShrank = false;
+      return false;
+    }
+    if (h > maxVh) maxVh = h;
+    return h < maxVh - 120;
+  };
 
   const show = () => nav.classList.remove("is-hidden");
   const hide = () => nav.classList.add("is-hidden");
+  const isField = (el) => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio" && el.type !== "color" && el.type !== "file";
 
   nav.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-bn]");
@@ -459,6 +478,9 @@ function initBottomNav() {
       const dy = y - lastY;
       const nearTop = y < 60;
       const nearBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 80;
+      if (typing && !isKeyboardShrunk() && !isField(document.activeElement)) {
+        typing = false;
+      }
       if (!typing) {
         if (nearTop || nearBottom || dy < -6) show();
         else if (dy > 8) hide();
@@ -468,13 +490,38 @@ function initBottomNav() {
   }
   window.addEventListener("scroll", onScroll, { passive: true });
 
-  // Tap anywhere on the page brings the bar back
+  // Detect Android keyboard open & dismissal via hardware/gesture Back (which often does NOT trigger focusout)
+  function onViewportChange() {
+    const shrunk = isKeyboardShrunk();
+    if (shrunk) {
+      keyboardShrank = true;
+      typing = true;
+      hide();
+    } else if (keyboardShrank) {
+      keyboardShrank = false;
+      typing = false;
+      if (isField(document.activeElement)) {
+        try {
+          document.activeElement.blur();
+        } catch {
+          /* ignore */
+        }
+      }
+      show();
+    }
+  }
+  window.visualViewport?.addEventListener("resize", onViewportChange);
+  window.addEventListener("resize", onViewportChange);
+
+  // Tap anywhere on the page brings the bar back unless soft keyboard is genuinely open
   document.addEventListener("click", (e) => {
+    if (typing && !isKeyboardShrunk() && !isField(e.target) && !isField(document.activeElement)) {
+      typing = false;
+    }
     if (!typing && nav.classList.contains("is-hidden") && !nav.contains(e.target)) show();
   });
 
   // Hide while the on-screen keyboard is open
-  const isField = (el) => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== "range" && el.type !== "checkbox" && el.type !== "radio" && el.type !== "color" && el.type !== "file";
   document.addEventListener("focusin", (e) => {
     if (isField(e.target)) {
       typing = true;
@@ -483,14 +530,30 @@ function initBottomNav() {
   });
   document.addEventListener("focusout", () => {
     setTimeout(() => {
-      if (!isField(document.activeElement)) {
+      if (!isField(document.activeElement) && !isKeyboardShrunk()) {
         typing = false;
         show();
       }
     }, 120);
   });
 
-  window.addEventListener("popstate", () => setTimeout(syncBottomNav, 0));
+  window.addEventListener("popstate", () => {
+    setTimeout(() => {
+      if (!isKeyboardShrunk()) {
+        typing = false;
+        keyboardShrank = false;
+        if (isField(document.activeElement)) {
+          try {
+            document.activeElement.blur();
+          } catch {
+            /* ignore */
+          }
+        }
+        show();
+      }
+      syncBottomNav();
+    }, 0);
+  });
   syncBottomNav();
 }
 
@@ -640,6 +703,12 @@ function initNavigation() {
       if (e.target.closest("#globalSearchClear") || e.target === $("#globalSearch")) return;
       $("#globalSearch")?.focus();
     });
+    if (searchBox.tagName === "FORM") {
+      searchBox.addEventListener("submit", (e) => {
+        e.preventDefault();
+        $("#globalSearch")?.blur();
+      });
+    }
   }
 
   // Global search filters dashboard cards and jumps to dashboard

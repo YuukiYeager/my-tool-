@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.1.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -124,11 +124,11 @@
           <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Buka menu">☰</button>
           <h1 id="pageTitle" class="page-title">Beranda</h1>
         </div>
-        <div class="search-box">
+        <form id="globalSearchForm" class="search-box" role="search" autocomplete="off" onsubmit="return false">
           <span aria-hidden="true">🔍</span>
-          <input id="globalSearch" type="search" placeholder="Cari alat (PDF, Ringkas, Cek AI, IPK)..." autocomplete="off" />
+          <input id="globalSearch" name="q_tool_filter" type="search" role="searchbox" aria-label="Cari alat" inputmode="search" enterkeyhint="search" placeholder="Cari alat (PDF, Ringkas, Cek AI, IPK)..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="search" />
           <button id="globalSearchClear" type="button" class="input-clear-inline hidden" title="Hapus pencarian" aria-label="Hapus pencarian">✕</button>
-        </div>
+        </form>
         <div class="topbar-actions">
           <button id="mobileAccessBtn" type="button" class="gemini-pill-btn" title="Buka MyTool di HP (Scan QR)">
             <span>📱</span>
@@ -1562,7 +1562,7 @@
 
       <div class="form-group">
         <label class="field-label" for="geminiGlobalKeyInput">Gemini API Key Browser (Opsional jika server sudah punya .env)</label>
-        <input id="geminiGlobalKeyInput" type="password" class="input" placeholder="Opsional: tempel key AQ... atau AIza... (tersimpan hanya di browser ini)" autocomplete="off" />
+        <input id="geminiGlobalKeyInput" name="gemini_api_key_token" type="text" class="input api-key-masked" placeholder="Opsional: tempel key AQ... atau AIza... (tersimpan hanya di browser ini)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" />
         <p class="muted tiny" style="margin-top: 6px;">
           🔒 Untuk versi lokal PC, key di file <code>.env</code> sudah aktif otomatis. Untuk versi online (Vercel/Render), pasang <code>GEMINI_API_KEY</code> di Environment Variables atau tempel di kotak ini.
         </p>
@@ -1590,7 +1590,7 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=2.0.0"></script>
-  <script src="/static/app.js?v=2.0.0"></script>
+  <script src="/static/preview.js?v=2.1.0"></script>
+  <script src="/static/app.js?v=2.1.0"></script>
 </body>
 </html>

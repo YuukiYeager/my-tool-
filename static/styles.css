@@ -329,6 +329,10 @@ code {
   user-select: text;
 }
 
+.api-key-masked {
+  -webkit-text-security: disc;
+}
+
 #globalSearch::-webkit-search-cancel-button {
   -webkit-appearance: none;
   appearance: none;
