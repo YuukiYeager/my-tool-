@@ -2247,16 +2247,20 @@ body.modal-open {
   }
 
   .topbar-left {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
+    overflow: hidden;
     gap: 8px;
   }
 
   .page-title {
-    font-size: 1rem;
+    flex: 1 1 0%;
+    min-width: 0;
+    font-size: 0.98rem;
   }
 
   .topbar-actions {
+    flex: 0 0 auto;
     gap: 6px;
   }
 
