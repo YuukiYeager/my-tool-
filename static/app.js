@@ -1015,12 +1015,16 @@ function initMobileAccess() {
 
       const cards = [];
       if (data.local_url && data.local_qr) {
+        try {
+          localStorage.setItem("mytool_last_local_url", data.local_url);
+        } catch {
+          /* ignore */
+        }
         cards.push({
           title: "📶 WiFi Lokal (PC Ini)",
           sub: "1 jaringan WiFi dengan PC • Super cepat & langsung pakai Gemini .env",
           url: data.local_url,
           qr: data.local_qr,
-          primary: true,
         });
       }
       if (data.render_url && data.render_qr) {
@@ -1029,7 +1033,6 @@ function initMobileAccess() {
           sub: "Buka di mana saja (kuota data / kampus) • Mendukung mic HP & audio",
           url: data.render_url,
           qr: data.render_qr,
-          primary: !data.local_url,
         });
       }
       if (data.vercel_url && data.vercel_qr) {
@@ -1038,11 +1041,10 @@ function initMobileAccess() {
           sub: "Instan untuk Ringkas, Parafrase, Cek AI, PDF, OCR, IPK & Sitasi",
           url: data.vercel_url,
           qr: data.vercel_qr,
-          primary: false,
         });
       }
 
-      contentEl.innerHTML = cards
+      let html = cards
         .map(
           (c) => `
           <div class="qr-access-card">
@@ -1058,6 +1060,37 @@ function initMobileAccess() {
         `
         )
         .join("");
+
+      if (!data.local_url) {
+        let lastLocal = "";
+        try {
+          lastLocal = localStorage.getItem("mytool_last_local_url") || "";
+        } catch {
+          /* ignore */
+        }
+        html += `
+          <div class="qr-access-card">
+            <strong class="small">📶 WiFi Lokal (PC)</strong>
+            <div class="muted tiny" style="margin: auto 0;">
+              ${
+                lastLocal
+                  ? `Alamat PC terakhir: <code>${escapeHtml(lastLocal)}</code><br/>Pastikan server lokal PC menyala &amp; 1 WiFi.`
+                  : "Barcode WiFi Lokal otomatis muncul saat halaman ini dibuka dari server lokal di PC (bukan dari link online Render/Vercel)."
+              }
+            </div>
+            ${
+              lastLocal
+                ? `<div class="inline-btns" style="margin-top: 2px;">
+                    <button type="button" class="mini-btn" data-copy-url="${escapeHtml(lastLocal)}">📋 Salin Link</button>
+                    <a class="mini-btn" href="${escapeHtml(lastLocal)}" target="_blank" rel="noopener">↗ Buka</a>
+                  </div>`
+                : ""
+            }
+          </div>
+        `;
+      }
+
+      contentEl.innerHTML = html;
 
       contentEl.querySelectorAll("[data-copy-url]").forEach((btn) => {
         btn.addEventListener("click", () => {

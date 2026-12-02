@@ -148,6 +148,13 @@ def _detect_lan_ip() -> str | None:
             sock.close()
     except OSError:
         pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+                return ip
+    except OSError:
+        pass
     return None
 
 
@@ -157,6 +164,10 @@ def api_mobile_access(request: Request) -> dict:
     is_cloud = bool(os.environ.get("VERCEL") or os.environ.get("RENDER"))
     port = request.url.port or 8000
     lan_ip = None if is_cloud else _detect_lan_ip()
+    if not lan_ip and not is_cloud:
+        req_host = (request.url.hostname or "").strip()
+        if req_host and req_host not in ("127.0.0.1", "localhost", "0.0.0.0", "testserver"):
+            lan_ip = req_host
     local_url = f"http://{lan_ip}:{port}" if lan_ip else None
 
     render_url = os.environ.get("MYTOOL_RENDER_URL", "https://mytool-hub.onrender.com").strip()

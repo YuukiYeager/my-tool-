@@ -1995,7 +1995,17 @@ body.modal-open {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 12px;
+}
+
+.modal-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.modal-head > .icon-btn {
+  flex-shrink: 0;
 }
 
 .mobile-access-grid {
