@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from typing import Iterable
 
 from PIL import Image, ImageOps
@@ -219,3 +220,64 @@ def images_to_pdf(files: Iterable[tuple[str, bytes]], page_size: str = "fit") ->
     first, rest = pages[0], pages[1:]
     first.save(output, format="PDF", resolution=150.0, save_all=True, append_images=rest)
     return output.getvalue()
+
+
+def extract_pdf_text(pdf_bytes: bytes) -> dict:
+    """Extract clean text page-by-page from a PDF."""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    pages_text: list[dict] = []
+    full_parts: list[str] = []
+    for idx, page in enumerate(reader.pages, start=1):
+        txt = (page.extract_text() or "").strip()
+        pages_text.append({"page": idx, "text": txt})
+        if txt:
+            full_parts.append(f"--- Halaman {idx} ---\n{txt}")
+
+    full_text = "\n\n".join(full_parts)
+    words = len(full_text.split()) if full_text.strip() else 0
+    return {
+        "page_count": len(reader.pages),
+        "word_count": words,
+        "full_text": full_text,
+        "pages": pages_text,
+    }
+
+
+def extract_pdf_images_zip(pdf_bytes: bytes) -> tuple[bytes, int]:
+    """Extract all embedded images from a PDF and bundle them into a ZIP archive."""
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    buf = io.BytesIO()
+    count = 0
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for p_idx, page in enumerate(reader.pages, start=1):
+            try:
+                for i_idx, img_obj in enumerate(page.images, start=1):
+                    try:
+                        raw_data = img_obj.data
+                        name = img_obj.name or f"page{p_idx}_img{i_idx}.png"
+                        zf.writestr(f"p{p_idx:02d}_{i_idx:02d}_{name}", raw_data)
+                        count += 1
+                    except Exception:
+                        continue
+            except Exception:
+                continue
+
+    if count == 0:
+        raise ValueError("Tidak ditemukan gambar tertanam di dalam file PDF ini.")
+    return buf.getvalue(), count

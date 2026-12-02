@@ -5,7 +5,9 @@ const TOOL_TITLES = {
   "pdf-merge": "Gabung PDF",
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
+  "pdf-extract": "Ekstrak Teks & Gambar PDF",
   "media-downloader": "Download Video & Story",
+  "photo-downloader": "Download Foto (Sosmed & Web)",
   "image-tools": "Kompres & Konversi Gambar",
   "qr-generator": "QR Code Generator",
   citation: "Sitasi & Daftar Pustaka",
@@ -630,6 +632,232 @@ function initMediaDownloader() {
   });
 }
 
+/* ==================== 4B. PDF EXTRACT TEXT & IMAGES ==================== */
+function initPdfExtract() {
+  let file = null;
+  const textBtn = $("#pdfExtractTextBtn");
+  const imgBtn = $("#pdfExtractImagesBtn");
+  const resultWrap = $("#pdfExtractResultWrap");
+  const outputArea = $("#pdfExtractOutput");
+  const statsEl = $("#pdfExtractStats");
+
+  bindDropzone($("#pdfExtractDropzone"), $("#pdfExtractFileInput"), (files) => {
+    const f = files[0];
+    if (!f.name.toLowerCase().endsWith(".pdf")) {
+      showToast("Pilih file PDF yang valid.", "error");
+      return;
+    }
+    file = f;
+    $("#pdfExtractFileLabel").textContent = `📄 ${f.name} (${formatBytes(f.size)})`;
+    textBtn.disabled = false;
+    imgBtn.disabled = false;
+    resultWrap.classList.add("hidden");
+  });
+
+  textBtn.addEventListener("click", async () => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    textBtn.disabled = true;
+    textBtn.textContent = "Mengekstrak...";
+    try {
+      const res = await fetch("/api/pdf/extract-text", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      outputArea.value = data.full_text || "(Tidak ada teks terbaca — mungkin PDF ini berupa hasil scan gambar.)";
+      statsEl.textContent = `${data.page_count} halaman • ${data.word_count.toLocaleString("id-ID")} kata`;
+      resultWrap.classList.remove("hidden");
+      showToast("Teks PDF berhasil diekstrak!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      textBtn.textContent = "📝 Ekstrak Teks";
+      textBtn.disabled = !file;
+    }
+  });
+
+  imgBtn.addEventListener("click", async () => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    imgBtn.disabled = true;
+    imgBtn.textContent = "Mengekstrak gambar...";
+    try {
+      const res = await fetch("/api/pdf/extract-images", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const count = res.headers.get("X-Image-Count") || "?";
+      const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "pdf-images.zip");
+      const blob = await res.blob();
+      triggerDownload(blob, name);
+      showToast(`Berhasil mengekstrak ${count} gambar ke ZIP!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      imgBtn.textContent = "🖼️ Unduh Semua Gambar (ZIP)";
+      imgBtn.disabled = !file;
+    }
+  });
+
+  $("#pdfExtractCopyBtn").addEventListener("click", () => {
+    navigator.clipboard.writeText(outputArea.value);
+    showToast("Teks PDF disalin ke clipboard!", "success");
+  });
+}
+
+/* ==================== 4C. PHOTO DOWNLOADER (SOSMED & WEB) ==================== */
+function initPhotoDownloader() {
+  const urlInput = $("#photoUrlInput");
+  const inspectBtn = $("#photoInspectBtn");
+  const errorBox = $("#photoErrorBox");
+  const resultsWrap = $("#photoResultsWrap");
+  const grid = $("#photoGrid");
+  const zipBtn = $("#photoDownloadZipBtn");
+  const cookieInput = $("#photoCookieFile");
+  const cookieUploadBtn = $("#photoCookieUploadBtn");
+  const cookieLabel = $("#photoCookieFileLabel");
+  const cookieClearBtn = $("#photoCookieClearBtn");
+
+  let currentImages = [];
+  let currentSourceUrl = "";
+  let cookiesTxt = "";
+
+  cookieUploadBtn.addEventListener("click", () => cookieInput.click());
+  cookieInput.addEventListener("change", async () => {
+    const f = cookieInput.files?.[0];
+    if (!f) return;
+    cookiesTxt = await f.text();
+    cookieLabel.textContent = `✅ ${f.name}`;
+    cookieClearBtn.classList.remove("hidden");
+    showToast("File cookie dimuat.", "success");
+  });
+  cookieClearBtn.addEventListener("click", () => {
+    cookiesTxt = "";
+    cookieInput.value = "";
+    cookieLabel.textContent = "Belum ada file";
+    cookieClearBtn.classList.add("hidden");
+  });
+
+  function showErr(msg) {
+    errorBox.textContent = `❌ ${msg}`;
+    errorBox.classList.remove("hidden");
+  }
+  function clearErr() {
+    errorBox.textContent = "";
+    errorBox.classList.add("hidden");
+  }
+
+  async function downloadOne(imgUrl, btnEl) {
+    const prev = btnEl.textContent;
+    btnEl.disabled = true;
+    btnEl.textContent = "⏳ Mengunduh...";
+    try {
+      const res = await fetch("/api/photo/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_url: imgUrl, referer: currentSourceUrl }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      const fname = filenameFromDisposition(res.headers.get("Content-Disposition"), "photo-mytool.jpg");
+      triggerDownload(blob, fname);
+      showToast(`Foto ${fname} diunduh!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = prev;
+    }
+  }
+
+  async function inspect() {
+    const url = urlInput.value.trim();
+    if (!url) {
+      showToast("Tempel URL postingan sosmed atau halaman web terlebih dahulu.", "error");
+      return;
+    }
+    inspectBtn.disabled = true;
+    inspectBtn.textContent = "Mencari...";
+    resultsWrap.classList.add("hidden");
+    clearErr();
+    try {
+      const res = await fetch("/api/photo/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, cookies_txt: cookiesTxt || null }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      currentImages = data.images || [];
+      currentSourceUrl = data.source_url || url;
+
+      $("#photoResultTitle").textContent = data.title || "Hasil Foto";
+      $("#photoResultMeta").textContent = `${data.platform} • ${currentImages.length} foto ditemukan`;
+      zipBtn.classList.toggle("hidden", currentImages.length < 2);
+
+      grid.innerHTML = "";
+      currentImages.forEach((item) => {
+        const proxySrc = `/api/photo/proxy?url=${encodeURIComponent(item.url)}&referer=${encodeURIComponent(currentSourceUrl)}`;
+        const card = document.createElement("div");
+        card.className = "photo-card";
+        card.innerHTML = `
+          <div class="photo-thumb-wrap">
+            <img src="${proxySrc}" alt="${escapeHtml(item.label)}" loading="lazy" />
+          </div>
+          <div class="photo-card-body">
+            <div>
+              <div class="photo-card-title" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</div>
+              <div class="muted tiny">${escapeHtml(item.source)}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm">⬇️ Unduh Foto</button>
+          </div>
+        `;
+        const dlBtn = card.querySelector("button");
+        dlBtn.addEventListener("click", () => downloadOne(item.url, dlBtn));
+        grid.appendChild(card);
+      });
+
+      resultsWrap.classList.remove("hidden");
+      showToast(`Ditemukan ${currentImages.length} foto!`, "success");
+    } catch (err) {
+      showErr(err.message);
+      showToast(err.message, "error");
+    } finally {
+      inspectBtn.disabled = false;
+      inspectBtn.textContent = "Cari Foto";
+    }
+  }
+
+  inspectBtn.addEventListener("click", inspect);
+  urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") inspect();
+  });
+
+  zipBtn.addEventListener("click", async () => {
+    if (!currentImages.length) return;
+    zipBtn.disabled = true;
+    zipBtn.textContent = "⏳ Membuat ZIP...";
+    try {
+      const res = await fetch("/api/photo/download-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          image_urls: currentImages.map((i) => i.url),
+          referer: currentSourceUrl,
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      triggerDownload(blob, "photos-mytool.zip");
+      showToast("Semua foto berhasil diunduh dalam ZIP!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      zipBtn.disabled = false;
+      zipBtn.textContent = "📦 Unduh Semua (ZIP)";
+    }
+  });
+}
+
 /* ==================== 5. IMAGE COMPRESSOR ==================== */
 function initImageTools() {
   let file = null;
@@ -1165,7 +1393,9 @@ document.addEventListener("DOMContentLoaded", () => {
   initPdfMerge();
   initPdfCompress();
   initPdfSplitAndImg2Pdf();
+  initPdfExtract();
   initMediaDownloader();
+  initPhotoDownloader();
   initImageTools();
   initQrGenerator();
   initCitationGenerator();

@@ -21,7 +21,15 @@ from app.services.media_service import (
     has_server_cookies,
     inspect_media,
 )
-from app.services.pdf_service import compress_pdf, images_to_pdf, merge_pdfs, split_pdf
+from app.services.pdf_service import (
+    compress_pdf,
+    extract_pdf_images_zip,
+    extract_pdf_text,
+    images_to_pdf,
+    merge_pdfs,
+    split_pdf,
+)
+from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -55,6 +63,22 @@ class QrGenerateRequest(BaseModel):
     box_size: int = Field(default=10, ge=4, le=20)
     fill_color: str = Field(default="#111827")
     back_color: str = Field(default="#FFFFFF")
+
+
+class PhotoInspectRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+    cookies_browser: str | None = Field(default=None)
+    cookies_txt: str | None = Field(default=None)
+
+
+class PhotoDownloadRequest(BaseModel):
+    image_url: str = Field(..., min_length=5)
+    referer: str | None = Field(default=None)
+
+
+class PhotoZipRequest(BaseModel):
+    image_urls: list[str] = Field(..., min_length=1, max_length=25)
+    referer: str | None = Field(default=None)
 
 
 def _content_disposition(filename: str) -> str:
@@ -259,4 +283,80 @@ def api_qr_generate(req: QrGenerateRequest) -> Response:
         content=png_bytes,
         media_type="image/png",
         headers={"Content-Disposition": _content_disposition("qrcode-mytool.png")},
+    )
+
+
+@app.post("/api/pdf/extract-text")
+async def api_pdf_extract_text(file: UploadFile = File(...)) -> dict:
+    content = await file.read()
+    try:
+        return await run_in_threadpool(extract_pdf_text, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/pdf/extract-images")
+async def api_pdf_extract_images(file: UploadFile = File(...)) -> Response:
+    content = await file.read()
+    try:
+        zip_bytes, count = await run_in_threadpool(extract_pdf_images_zip, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document").stem
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-images.zip"),
+            "X-Image-Count": str(count),
+        },
+    )
+
+
+@app.post("/api/photo/inspect")
+def api_photo_inspect(req: PhotoInspectRequest) -> dict:
+    try:
+        return inspect_photos(
+            req.url,
+            cookies_browser=req.cookies_browser,
+            cookies_txt=req.cookies_txt,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/photo/proxy")
+def api_photo_proxy(url: str, referer: str | None = None) -> Response:
+    """Proxy remote images for clean preview thumbnails without hotlink/CORS issues."""
+    try:
+        data, mime, _ = fetch_single_photo(url, referer=referer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.post("/api/photo/download")
+def api_photo_download(req: PhotoDownloadRequest) -> Response:
+    try:
+        data, mime, fname = fetch_single_photo(req.image_url, referer=req.referer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={"Content-Disposition": _content_disposition(fname)},
+    )
+
+
+@app.post("/api/photo/download-zip")
+def api_photo_download_zip(req: PhotoZipRequest) -> Response:
+    try:
+        zip_bytes = download_photos_zip(req.image_urls, referer=req.referer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": _content_disposition("photos-mytool.zip")},
     )

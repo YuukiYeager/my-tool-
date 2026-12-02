@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MyTool — Student Utility Hub</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>" />
+  <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -42,12 +42,18 @@
           <button class="nav-item" data-tool="pdf-split">
             <span class="nav-icon">✂️</span><span>Pisah PDF &amp; Foto ke PDF</span>
           </button>
+          <button class="nav-item" data-tool="pdf-extract">
+            <span class="nav-icon">📄</span><span>Ekstrak Teks &amp; Gambar PDF</span>
+          </button>
         </div>
 
         <div class="nav-group">
           <div class="nav-label">Media &amp; Gambar</div>
           <button class="nav-item" data-tool="media-downloader">
             <span class="nav-icon">🎬</span><span>Download Video &amp; Story</span>
+          </button>
+          <button class="nav-item" data-tool="photo-downloader">
+            <span class="nav-icon">📸</span><span>Download Foto (Sosmed &amp; Web)</span>
           </button>
           <button class="nav-item" data-tool="image-tools">
             <span class="nav-icon">🖼️</span><span>Kompres &amp; Konversi Gambar</span>
@@ -114,7 +120,7 @@
 
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">10 alat siap pakai</span>
+            <span id="toolCountLabel" class="muted">12 alat siap pakai</span>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
@@ -133,10 +139,20 @@
               <h4>Pisah PDF &amp; Foto ke PDF</h4>
               <p>Ambil halaman tertentu dari jurnal/ebook atau ubah foto catatan jadi satu PDF A4.</p>
             </article>
+            <article class="tool-card" data-jump="pdf-extract" data-keywords="pdf extract teks text gambar images zip salin jurnal makalah">
+              <div class="tool-card-icon accent-blue">📄</div>
+              <h4>Ekstrak Teks &amp; Gambar PDF</h4>
+              <p>Salin isi teks bersih dari PDF per halaman atau unduh semua gambar di dalam PDF (ZIP).</p>
+            </article>
             <article class="tool-card" data-jump="media-downloader" data-keywords="video download youtube yt shorts instagram ig story facebook fb reels tiktok tt twitter x pinterest reddit mp4 mp3 audio">
               <div class="tool-card-icon accent-rose">🎬</div>
               <h4>Download Video &amp; Story</h4>
               <p>Simpan video, Shorts, Reels, Story (IG/FB), &amp; MP3 dari YouTube, FB, IG, TikTok, X, dll.</p>
+            </article>
+            <article class="tool-card" data-jump="photo-downloader" data-keywords="foto photo image download gambar sosmed instagram pinterest twitter x reddit tiktok web thumbnail youtube zip">
+              <div class="tool-card-icon accent-emerald">📸</div>
+              <h4>Download Foto (Sosmed &amp; Web)</h4>
+              <p>Ambil foto HD dari Instagram, Pinterest, X, Reddit, YouTube Thumbnail, atau web mana pun + unduh ZIP.</p>
             </article>
             <article class="tool-card" data-jump="image-tools" data-keywords="gambar image compress kompres konversi jpg png webp foto">
               <div class="tool-card-icon accent-amber">🖼️</div>
@@ -298,6 +314,38 @@
           </div>
         </section>
 
+        <!-- 4B. PDF EXTRACT TEXT & IMAGES -->
+        <section id="panel-pdf-extract" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📄 Ekstrak Teks &amp; Gambar dari PDF</h2>
+              <p class="muted">Ambil teks bersih dari makalah/jurnal PDF atau unduh semua gambar di dalam PDF sekaligus dalam file ZIP.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="pdfExtractDropzone" class="dropzone" tabindex="0">
+              <input id="pdfExtractFileInput" type="file" accept="application/pdf,.pdf" hidden />
+              <div class="dropzone-icon">📄</div>
+              <div class="dropzone-title">Klik atau seret 1 file PDF ke sini</div>
+              <div id="pdfExtractFileLabel" class="dropzone-sub">Belum ada file dipilih</div>
+            </div>
+
+            <div class="action-bar">
+              <button id="pdfExtractImagesBtn" class="btn btn-secondary" disabled>🖼️ Unduh Semua Gambar (ZIP)</button>
+              <button id="pdfExtractTextBtn" class="btn btn-primary" disabled>📝 Ekstrak Teks</button>
+            </div>
+
+            <div id="pdfExtractResultWrap" class="hidden" style="margin-top: 18px;">
+              <div class="section-head">
+                <span id="pdfExtractStats" class="muted small"></span>
+                <button id="pdfExtractCopyBtn" class="btn btn-secondary btn-sm">📋 Salin Semua Teks</button>
+              </div>
+              <textarea id="pdfExtractOutput" rows="10" class="input text-area-lg" readonly></textarea>
+            </div>
+          </div>
+        </section>
+
         <!-- 5. MEDIA & STORY DOWNLOADER -->
         <section id="panel-media-downloader" class="tool-panel">
           <div class="panel-header">
@@ -388,6 +436,57 @@
 
             <div class="muted tiny" style="margin-top: 14px;">
               Catatan: Gunakan hanya untuk mengunduh materi pembelajaran, arsip pribadi, atau konten yang Anda miliki izinnya.
+            </div>
+          </div>
+        </section>
+
+        <!-- 5B. PHOTO DOWNLOADER (SOSMED & WEB) -->
+        <section id="panel-photo-downloader" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📸 Download Foto (Sosmed &amp; Web)</h2>
+              <p class="muted">Ambil foto resolusi tinggi dari <strong>Instagram</strong>, <strong>Pinterest</strong>, <strong>X/Twitter</strong>, <strong>Reddit</strong>, <strong>TikTok</strong>, <strong>Thumbnail YouTube HD</strong>, atau halaman website mana pun.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="platform-pills">
+              <span class="pill">📸 Instagram</span>
+              <span class="pill">📌 Pinterest HD</span>
+              <span class="pill">𝕏 X / Twitter</span>
+              <span class="pill">🤖 Reddit</span>
+              <span class="pill">▶ Thumbnail YouTube HD</span>
+              <span class="pill">🌐 Artikel / Website</span>
+            </div>
+
+            <div class="url-row">
+              <input id="photoUrlInput" type="url" class="input" placeholder="Tempel link postingan sosmed, link foto langsung, atau alamat website..." />
+              <button id="photoInspectBtn" class="btn btn-primary">Cari Foto</button>
+            </div>
+
+            <details id="photoCookieDetails" class="cookie-box">
+              <summary>🔐 Opsi Cookie (Opsional — khusus foto privat / Story IG &amp; FB)</summary>
+              <div class="cookie-body">
+                <div class="cookie-file-row">
+                  <input id="photoCookieFile" type="file" accept=".txt,.json,text/plain,application/json" hidden />
+                  <button id="photoCookieUploadBtn" type="button" class="btn btn-secondary btn-sm">📂 Pilih cookies.txt / .json</button>
+                  <span id="photoCookieFileLabel" class="muted tiny">Belum ada file</span>
+                  <button id="photoCookieClearBtn" type="button" class="mini-btn danger hidden" title="Hapus cookie">✕</button>
+                </div>
+              </div>
+            </details>
+
+            <div id="photoErrorBox" class="error-banner hidden"></div>
+
+            <div id="photoResultsWrap" class="hidden" style="margin-top: 20px;">
+              <div class="section-head">
+                <div>
+                  <h3 id="photoResultTitle" style="margin-bottom: 2px;">Hasil Foto</h3>
+                  <span id="photoResultMeta" class="muted small"></span>
+                </div>
+                <button id="photoDownloadZipBtn" class="btn btn-primary btn-sm hidden">📦 Unduh Semua (ZIP)</button>
+              </div>
+              <div id="photoGrid" class="photo-grid"></div>
             </div>
           </div>
         </section>

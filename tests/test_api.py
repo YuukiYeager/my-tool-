@@ -192,3 +192,39 @@ def test_server_cookies_from_env_base64(monkeypatch) -> None:
     loaded = get_server_cookies_txt()
     assert loaded is not None
     assert "SID\ttest123" in loaded
+
+
+def test_pdf_extract_text_and_images_zip() -> None:
+    img = _make_sample_image(640, 480, "PNG")
+    res_pdf = _request(
+        "POST",
+        "/api/pdf/from-images",
+        files=[("files", ("slide1.png", img, "image/png"))],
+        data={"page_size": "fit"},
+    )
+    assert res_pdf.status_code == 200
+    pdf_bytes = res_pdf.content
+
+    res_txt = _request(
+        "POST",
+        "/api/pdf/extract-text",
+        files={"file": ("slide.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert res_txt.status_code == 200
+    assert res_txt.json()["page_count"] == 1
+
+    res_imgs = _request(
+        "POST",
+        "/api/pdf/extract-images",
+        files={"file": ("slide.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert res_imgs.status_code == 200
+    assert res_imgs.headers["content-type"] == "application/zip"
+    assert int(res_imgs.headers["x-image-count"]) >= 1
+
+
+def test_photo_inspect_blocks_local_ssrf() -> None:
+    res = _request("POST", "/api/photo/inspect", json={"url": "http://127.0.0.1:8000/"})
+    assert res.status_code == 400
+    res2 = _request("POST", "/api/photo/inspect", json={"url": "not-a-url"})
+    assert res2.status_code == 400
