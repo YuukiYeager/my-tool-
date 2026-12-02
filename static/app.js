@@ -6,6 +6,7 @@ const TOOL_TITLES = {
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
   "pdf-extract": "Ekstrak Teks & Gambar PDF",
+  "image-ocr": "Ambil Teks dari Gambar (OCR)",
   "media-downloader": "Download Video & Story",
   "photo-downloader": "Download Foto (Sosmed & Web)",
   "image-tools": "Kompres & Konversi Gambar",
@@ -101,7 +102,7 @@ function bindDirectionToggle(btnSelector, textareaEl) {
     btn.addEventListener("click", () => {
       $$(btnSelector).forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      const dirVal = btn.dataset.pdfDir || btn.dataset.textDir || "auto";
+      const dirVal = btn.dataset.pdfDir || btn.dataset.textDir || btn.dataset.ocrDir || "auto";
       textareaEl.setAttribute("dir", dirVal);
     });
   });
@@ -877,6 +878,267 @@ function initPdfExtract() {
   $("#pdfExtractCopyBtn").addEventListener("click", () => {
     navigator.clipboard.writeText(outputArea.value);
     showToast("Teks PDF disalin ke clipboard!", "success");
+  });
+}
+
+/* ==================== 4B-2. IMAGE TO TEXT (OCR + CLIPBOARD PASTE) ==================== */
+let tesseractLoadPromise = null;
+function loadTesseractJs() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (tesseractLoadPromise) return tesseractLoadPromise;
+
+  const sources = [
+    "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",
+    "https://unpkg.com/tesseract.js@5/dist/tesseract.min.js",
+  ];
+
+  tesseractLoadPromise = new Promise((resolve, reject) => {
+    let idx = 0;
+    function tryNext() {
+      if (idx >= sources.length) {
+        tesseractLoadPromise = null;
+        reject(new Error("Gagal memuat engine OCR (Tesseract.js). Pastikan koneksi internet aktif."));
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = sources[idx++];
+      script.async = true;
+      script.onload = () => {
+        if (window.Tesseract) resolve(window.Tesseract);
+        else tryNext();
+      };
+      script.onerror = () => tryNext();
+      document.head.appendChild(script);
+    }
+    tryNext();
+  });
+  return tesseractLoadPromise;
+}
+
+async function preprocessImageForOcr(file, enhance) {
+  if (!enhance) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    // Upscale small screenshots (e.g. < 1200px) so Tesseract reads small Latin & Arabic text sharply
+    const scale = bmp.width < 1200 ? Math.min(2.2, 1400 / Math.max(bmp.width, 1)) : 1;
+    const w = Math.round(bmp.width * scale);
+    const h = Math.round(bmp.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    // Composite onto solid white background (helps transparent PNGs)
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.filter = "contrast(1.18)";
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+    return blob || file;
+  } catch {
+    return file;
+  }
+}
+
+function initImageOcr() {
+  let currentFile = null;
+  let previewUrl = null;
+  let isRunning = false;
+
+  const dropzone = $("#ocrDropzone");
+  const fileInput = $("#ocrFileInput");
+  const placeholder = $("#ocrPlaceholder");
+  const previewWrap = $("#ocrPreviewWrap");
+  const previewImg = $("#ocrPreviewImg");
+  const fileLabel = $("#ocrFileLabel");
+  const clearImgBtn = $("#ocrClearImgBtn");
+  const runBtn = $("#ocrRunBtn");
+  const langSelect = $("#ocrLangSelect");
+  const autoRunCheck = $("#ocrAutoRunCheck");
+  const enhanceCheck = $("#ocrEnhanceCheck");
+  const progressWrap = $("#ocrProgressWrap");
+  const statusLabel = $("#ocrStatusLabel");
+  const percentLabel = $("#ocrPercentLabel");
+  const progressFill = $("#ocrProgressFill");
+  const resultWrap = $("#ocrResultWrap");
+  const resultStats = $("#ocrResultStats");
+  const outputArea = $("#ocrOutputArea");
+
+  bindDirectionToggle(".ocr-dir-btn", outputArea);
+
+  function setOcrFile(file, sourceTag = "", fromPaste = false) {
+    if (!file || !file.type.startsWith("image/")) {
+      showToast("File harus berupa gambar (PNG, JPG, WebP, atau screenshot clipboard).", "error");
+      return;
+    }
+    currentFile = file;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    previewImg.src = previewUrl;
+    fileLabel.textContent = `🖼️ ${file.name} (${formatBytes(file.size)})${sourceTag}`;
+    placeholder.classList.add("hidden");
+    previewWrap.classList.remove("hidden");
+    clearImgBtn.classList.remove("hidden");
+    runBtn.disabled = false;
+
+    if (fromPaste && autoRunCheck.checked && !isRunning) {
+      runOcr();
+    }
+  }
+
+  function clearImage() {
+    currentFile = null;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    previewImg.src = "";
+    placeholder.classList.remove("hidden");
+    previewWrap.classList.add("hidden");
+    clearImgBtn.classList.add("hidden");
+    runBtn.disabled = true;
+  }
+
+  bindDropzone(dropzone, fileInput, (files) => {
+    setOcrFile(files[0]);
+  });
+
+  $("#ocrChooseBtn").addEventListener("click", () => fileInput.click());
+  clearImgBtn.addEventListener("click", clearImage);
+
+  $("#ocrPasteBtn").addEventListener("click", async () => {
+    try {
+      const pasted = await readImagesFromClipboard();
+      if (!pasted.length) {
+        showToast("Tidak ada gambar di clipboard! Copy gambar atau screenshot (Win+Shift+S) dulu.", "error");
+        return;
+      }
+      setOcrFile(pasted[0], " • dari Clipboard", true);
+      showToast("Gambar berhasil ditempel dari clipboard!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  // Direct Ctrl+V paste anywhere while on the Image OCR tool!
+  window.addEventListener("paste", (e) => {
+    if (getActiveToolId() !== "image-ocr") return;
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type.startsWith("image/"));
+    if (!imgItem) return;
+    const blob = imgItem.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+    const pastedFile = new File([blob], `clipboard-ocr-${Date.now()}.png`, { type: blob.type || "image/png" });
+    setOcrFile(pastedFile, " • dari Clipboard (Ctrl+V)", true);
+    showToast("Gambar dari clipboard ditempel!", "success");
+  });
+
+  async function optimizeOcrArabic() {
+    const val = outputArea.value;
+    if (!val.trim()) return;
+    try {
+      const res = await fetch("/api/text/optimize-arabic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: val, reverse_visual: false }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      outputArea.value = data.text;
+    } catch {
+      /* keep raw OCR output if offline */
+    }
+  }
+
+  async function runOcr() {
+    if (!currentFile || isRunning) return;
+    isRunning = true;
+    runBtn.disabled = true;
+    runBtn.textContent = "⏳ Sedang membaca teks...";
+    progressWrap.classList.remove("hidden");
+    statusLabel.textContent = "Memuat engine OCR (Tesseract.js)...";
+    percentLabel.textContent = "5%";
+    progressFill.style.width = "5%";
+
+    try {
+      const Tesseract = await loadTesseractJs();
+      const lang = langSelect.value || "ind+eng";
+      const sourceInput = await preprocessImageForOcr(currentFile, enhanceCheck.checked);
+
+      const statusMap = {
+        "loading tesseract core": "Memuat mesin OCR...",
+        "initializing tesseract": "Menginisialisasi OCR...",
+        "loading language traineddata": `Mengunduh kamus bahasa (${lang})...`,
+        "initializing api": "Menyiapkan pembacaan...",
+        "recognizing text": "Membaca teks pada gambar...",
+      };
+
+      const result = await Tesseract.recognize(sourceInput, lang, {
+        logger: (m) => {
+          if (m.status) {
+            statusLabel.textContent = statusMap[m.status] || m.status;
+          }
+          if (typeof m.progress === "number") {
+            const pct = Math.max(5, Math.min(100, Math.round(m.progress * 100)));
+            percentLabel.textContent = `${pct}%`;
+            progressFill.style.width = `${pct}%`;
+          }
+        },
+      });
+
+      let text = (result.data?.text || "").trim();
+      const conf = Math.round(result.data?.confidence || 0);
+      const hasArabic = /[\u0600-\u06FF]/.test(text);
+
+      outputArea.value = text || "(Tidak ada teks terbaca dari gambar ini — coba pilih bahasa yang sesuai atau pakai gambar yang lebih jelas.)";
+
+      // Auto-optimize Arabic punctuation & spacing if Arabic text was detected
+      if (hasArabic) {
+        statusLabel.textContent = "Mengoptimalkan tanda baca & teks Arab...";
+        await optimizeOcrArabic();
+      }
+
+      const finalWords = outputArea.value.trim() ? outputArea.value.trim().split(/\s+/).length : 0;
+      resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • Akurasi OCR: ~${conf}%${hasArabic ? " • Teks Arab Dioptimalkan" : ""}`;
+      outputArea.setAttribute("dir", "auto");
+      $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
+      resultWrap.classList.remove("hidden");
+      showToast("Teks dari gambar berhasil diambil!", "success");
+    } catch (err) {
+      showToast(err.message || "Gagal membaca teks dari gambar.", "error");
+    } finally {
+      isRunning = false;
+      runBtn.disabled = !currentFile;
+      runBtn.textContent = "🔍 Ambil Teks dari Gambar";
+      setTimeout(() => progressWrap.classList.add("hidden"), 800);
+    }
+  }
+
+  runBtn.addEventListener("click", runOcr);
+
+  $("#ocrFixArabicBtn").addEventListener("click", async () => {
+    await optimizeOcrArabic();
+    showToast("Teks Arab & tanda baca dirapikan!", "success");
+  });
+
+  $("#ocrCopyBtn").addEventListener("click", () => {
+    if (!outputArea.value.trim()) return;
+    navigator.clipboard.writeText(outputArea.value);
+    showToast("Teks hasil OCR disalin ke clipboard!", "success");
+  });
+
+  $("#ocrDownloadTxtBtn").addEventListener("click", () => {
+    if (!outputArea.value.trim()) return;
+    const blob = new Blob([outputArea.value], { type: "text/plain;charset=utf-8" });
+    triggerDownload(blob, "hasil-ocr-mytool.txt");
+  });
+
+  $("#ocrSendToTextBtn").addEventListener("click", () => {
+    if (!outputArea.value.trim()) return;
+    $("#textToolArea").value = outputArea.value;
+    $("#textToolArea").dispatchEvent(new Event("input"));
+    switchTool("text-tools");
+    showToast("Teks dipindahkan ke Penghitung Kata & Alat Teks!", "success");
   });
 }
 
@@ -2123,6 +2385,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initPdfCompress();
   initPdfSplitAndImg2Pdf();
   initPdfExtract();
+  initImageOcr();
   initMediaDownloader();
   initPhotoDownloader();
   initImageTools();

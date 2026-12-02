@@ -9,7 +9,8 @@ Aplikasi web utilitas serbaguna yang menghimpun berbagai kebutuhan harian mahasi
 - **Kompres PDF (Perkecil Ukuran)**: 3 tingkat kompresi (*Ringan*, *Seimbang*, *Maksimal*) dengan perbandingan ukuran sebelum & sesudah agar lolos batas upload LMS/Google Classroom.
 - **Pisah Halaman PDF (PDF Split)**: Ekstrak halaman tertentu (contoh: `1-3, 5, 8-10`).
 - **Foto / Gambar ke PDF**: Ubah kumpulan foto catatan atau scan tugas (JPG/PNG/WebP) menjadi satu file PDF rapi (A4 atau ukuran asli).
-- **Ekstrak Teks & Gambar PDF**: Salin teks bersih dari PDF per halaman atau unduh seluruh gambar di dalam PDF sekaligus (ZIP).
+- **Ekstrak Teks & Gambar PDF**: Salin teks bersih dari PDF per halaman (dengan optimasi teks Arab & tanda baca) atau preview & unduh seluruh gambar di dalam PDF (ZIP).
+- **🔍 Ambil Teks dari Gambar (OCR)**: Ubah foto catatan, slide, atau **gambar hasil copy-paste (`Ctrl+V`) dari clipboard** menjadi teks otomatis (mendukung Bahasa Indonesia, Inggris, dan Bahasa Arab + optimasi tanda baca & arah teks).
 
 ### 🎬 Media & Gambar
 - **Video, Shorts, Reels & Story Downloader**: Unduh video HD (hingga 1080p+), YouTube Shorts, Reels, Story (Instagram & Facebook via cookie browser / `cookies.txt`), atau audio MP3 dari **YouTube**, **Facebook**, **Instagram**, **TikTok**, **X/Twitter**, **Pinterest**, **Reddit**, dan 1000+ situs lain — sudah dilengkapi **FFmpeg** & **Deno** bawaan otomatis via `uv sync`!

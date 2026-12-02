@@ -45,6 +45,9 @@
           <button class="nav-item" data-tool="pdf-extract">
             <span class="nav-icon">📄</span><span>Ekstrak Teks &amp; Gambar PDF</span>
           </button>
+          <button class="nav-item" data-tool="image-ocr">
+            <span class="nav-icon">🔍</span><span>Ambil Teks dari Gambar (OCR)</span>
+          </button>
         </div>
 
         <div class="nav-group">
@@ -123,7 +126,7 @@
 
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">13 alat siap pakai</span>
+            <span id="toolCountLabel" class="muted">14 alat siap pakai</span>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
@@ -146,6 +149,11 @@
               <div class="tool-card-icon accent-blue">📄</div>
               <h4>Ekstrak Teks &amp; Gambar PDF</h4>
               <p>Salin isi teks bersih dari PDF per halaman atau unduh semua gambar di dalam PDF (ZIP).</p>
+            </article>
+            <article class="tool-card" data-jump="image-ocr" data-keywords="ocr ambil teks gambar foto screenshot paste clipboard copy arab indonesia inggris image to text">
+              <div class="tool-card-icon accent-indigo">🔍</div>
+              <h4>Ambil Teks dari Gambar (OCR)</h4>
+              <p>Upload atau langsung <strong>Ctrl+V paste gambar</strong> (Indo/Inggris/Arab) untuk ekstrak teks otomatis.</p>
             </article>
             <article class="tool-card" data-jump="media-downloader" data-keywords="video download youtube yt shorts instagram ig story facebook fb reels tiktok tt twitter x pinterest reddit mp4 mp3 audio">
               <div class="tool-card-icon accent-rose">🎬</div>
@@ -369,6 +377,92 @@
                 <h4>🖼️ Gambar di Dalam PDF (<span id="pdfImagesPreviewCount">0</span>)</h4>
               </div>
               <div id="pdfImagesGrid" class="photo-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4C. IMAGE TO TEXT (OCR) WITH CLIPBOARD PASTE -->
+        <section id="panel-image-ocr" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🔍 Ambil Teks dari Gambar (OCR)</h2>
+              <p class="muted">Unggah foto catatan/buku/slide atau langsung <strong>copy gambar &amp; tekan Ctrl+V</strong> di kotak masukan di bawah untuk mengubahnya jadi teks (mendukung Indonesia, Inggris, &amp; Bahasa Arab).</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="ocrDropzone" class="dropzone ocr-dropzone" tabindex="0">
+              <input id="ocrFileInput" type="file" accept="image/*" hidden />
+              <div id="ocrPlaceholder">
+                <div class="dropzone-icon">📋</div>
+                <div class="dropzone-title">Klik pilih file, seret gambar, atau langsung tekan <strong>Ctrl + V</strong> untuk paste gambar</div>
+                <div class="dropzone-sub">Mendukung Screenshot (Win+Shift+S), Copy Image dari browser/PDF/WhatsApp, JPG, PNG, WebP</div>
+              </div>
+              <div id="ocrPreviewWrap" class="ocr-preview-inner hidden">
+                <img id="ocrPreviewImg" alt="Preview gambar OCR" />
+                <div id="ocrFileLabel" class="muted tiny" style="margin-top: 8px;"></div>
+              </div>
+            </div>
+
+            <div class="ocr-controls-row">
+              <button id="ocrPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Gambar dari Clipboard</button>
+              <button id="ocrChooseBtn" type="button" class="btn btn-ghost btn-sm">📂 Ganti File</button>
+              <button id="ocrClearImgBtn" type="button" class="btn btn-ghost btn-sm hidden">✕ Hapus Gambar</button>
+            </div>
+
+            <div class="two-col-tight" style="margin-top: 14px;">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="ocrLangSelect">Bahasa Teks di Gambar</label>
+                <select id="ocrLangSelect" class="input">
+                  <option value="ind+eng">🇮🇩🇬🇧 Indonesia + Inggris (Rekomendasi)</option>
+                  <option value="ind">🇮🇩 Bahasa Indonesia saja</option>
+                  <option value="eng">🇬🇧 English saja</option>
+                  <option value="ara">🇸🇦 Bahasa Arab (العربية)</option>
+                  <option value="ara+ind">🇸🇦🇮🇩 Campuran Arab + Indonesia</option>
+                  <option value="ara+eng">🇸🇦🇬🇧 Campuran Arab + Inggris</option>
+                </select>
+              </div>
+              <div class="form-group ocr-toggles" style="margin-top: 0;">
+                <label class="field-label">Opsi Pembacaan</label>
+                <label class="rec-check" style="margin-left: 0; margin-bottom: 6px;">
+                  <input id="ocrAutoRunCheck" type="checkbox" checked />
+                  <span>⚡ Langsung baca teks otomatis saat paste (Ctrl+V)</span>
+                </label>
+                <label class="rec-check" style="margin-left: 0;">
+                  <input id="ocrEnhanceCheck" type="checkbox" checked />
+                  <span>✨ Tingkatkan ketajaman screenshot kecil (2x upscale)</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="ocrProgressWrap" class="ocr-progress hidden">
+              <div class="ocr-progress-head">
+                <span id="ocrStatusLabel" class="small">Menyiapkan OCR...</span>
+                <span id="ocrPercentLabel" class="small muted">0%</span>
+              </div>
+              <div class="mic-meter-track">
+                <div id="ocrProgressFill" class="mic-meter-fill"></div>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button id="ocrRunBtn" type="button" class="btn btn-primary" disabled>🔍 Ambil Teks dari Gambar</button>
+            </div>
+
+            <div id="ocrResultWrap" class="hidden" style="margin-top: 20px;">
+              <div class="section-head" style="flex-wrap: wrap; gap: 8px;">
+                <span id="ocrResultStats" class="muted small"></span>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn active" data-ocr-dir="auto">Auto</button>
+                  <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn" data-ocr-dir="ltr">LTR (Kiri→Kanan)</button>
+                  <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn" data-ocr-dir="rtl">RTL (Kanan→Kiri)</button>
+                  <button id="ocrFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
+                  <button id="ocrSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Alat Teks</button>
+                  <button id="ocrDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
+                  <button id="ocrCopyBtn" type="button" class="btn btn-primary btn-sm">📋 Salin Teks</button>
+                </div>
+              </div>
+              <textarea id="ocrOutputArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Hasil teks dari gambar akan muncul di sini..."></textarea>
             </div>
           </div>
         </section>
