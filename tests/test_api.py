@@ -271,3 +271,35 @@ def test_vercel_config_targets_app_main() -> None:
     cfg = json.loads((Path(__file__).resolve().parent.parent / "vercel.json").read_text(encoding="utf-8"))
     assert "app/main.py" in cfg.get("functions", {})
     assert "rewrites" not in cfg
+
+
+def test_transcribe_audio_rejects_empty_and_handles_silent_wav() -> None:
+    import wave
+
+    res_empty = _request(
+        "POST",
+        "/api/transcribe/audio",
+        files={"file": ("empty.wav", b"", "audio/wav")},
+        data={"language": "id-ID"},
+    )
+    assert res_empty.status_code == 400
+
+    # Create a valid 1-second silent PCM WAV to verify FFmpeg normalization & SpeechRecognition pipeline
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 16000)
+
+    res_silent = _request(
+        "POST",
+        "/api/transcribe/audio",
+        files={"file": ("silent.wav", buf.getvalue(), "audio/wav")},
+        data={"language": "id-ID"},
+    )
+    assert res_silent.status_code == 200
+    body = res_silent.json()
+    assert body["language"] == "id-ID"
+    assert body["duration_seconds"] >= 0.9
+    assert body["full_text"] == ""

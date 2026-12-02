@@ -65,6 +65,9 @@
 
         <div class="nav-group">
           <div class="nav-label">Produktivitas Kuliah</div>
+          <button class="nav-item" data-tool="lecture-recorder">
+            <span class="nav-icon">🎙️</span><span>Rekam &amp; Transkrip Kuliah</span>
+          </button>
           <button class="nav-item" data-tool="citation">
             <span class="nav-icon">📚</span><span>Sitasi &amp; Daftar Pustaka</span>
           </button>
@@ -120,7 +123,7 @@
 
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">12 alat siap pakai</span>
+            <span id="toolCountLabel" class="muted">13 alat siap pakai</span>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
@@ -163,6 +166,11 @@
               <div class="tool-card-icon accent-emerald">📱</div>
               <h4>QR Code Generator</h4>
               <p>Buat QR Code PNG resolusi tinggi untuk link kuesioner skripsi, form, atau materi.</p>
+            </article>
+            <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic">
+              <div class="tool-card-icon accent-rose">🎙️</div>
+              <h4>Rekam &amp; Transkrip Kuliah</h4>
+              <p>Rekam suara dosen di kelas &amp; ubah otomatis menjadi teks real-time atau dari file audio.</p>
             </article>
             <article class="tool-card" data-jump="citation" data-keywords="sitasi daftar pustaka bibliography apa ieee mla chicago skripsi makalah">
               <div class="tool-card-icon accent-indigo">📚</div>
@@ -608,6 +616,114 @@
                 <button id="qrCopyBtn" type="button" class="btn btn-secondary hidden">📋 Salin Gambar</button>
                 <a id="qrDownloadLink" class="btn btn-primary hidden" download="qrcode-mytool.png">⬇️ Unduh PNG</a>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7B. LECTURE RECORDER & SPEECH-TO-TEXT -->
+        <section id="panel-lecture-recorder" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🎙️ Rekam &amp; Transkrip Kuliah (Speech-to-Text)</h2>
+              <p class="muted">Rekam penjelasan dosen secara langsung dan ubah otomatis menjadi teks <em>real-time</em>, atau unggah file rekaman HP (MP3/M4A/WAV/WebM).</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="two-col-tight">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="recTitleInput">Mata Kuliah / Judul Pertemuan</label>
+                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pertemuan 6" />
+              </div>
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="recLangSelect">Bahasa Dosen</label>
+                <select id="recLangSelect" class="input">
+                  <option value="id-ID">🇮🇩 Bahasa Indonesia</option>
+                  <option value="en-US">🇬🇧 English (US)</option>
+                  <option value="ar-SA">🇸🇦 Bahasa Arab (العربية)</option>
+                  <option value="ms-MY">🇲🇾 Bahasa Melayu</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="rec-studio">
+              <div class="rec-status-row">
+                <div id="recStatusPill" class="rec-pill">
+                  <span class="rec-dot"></span>
+                  <span id="recStatusText">Siap merekam</span>
+                </div>
+                <div id="recTimer" class="rec-timer">00:00:00</div>
+              </div>
+
+              <div class="mic-meter-track" aria-hidden="true">
+                <div id="micMeterFill" class="mic-meter-fill"></div>
+              </div>
+
+              <div class="rec-controls">
+                <button id="recStartBtn" type="button" class="btn btn-primary">🔴 Mulai Rekam &amp; Transkrip</button>
+                <button id="recPauseBtn" type="button" class="btn btn-secondary hidden">⏸️ Jeda</button>
+                <button id="recStopBtn" type="button" class="btn btn-danger hidden">⏹️ Selesai</button>
+                <button id="recBookmarkBtn" type="button" class="btn btn-secondary" disabled>⭐ Tandai Poin Penting</button>
+                <label class="rec-check">
+                  <input id="recTimestampCheck" type="checkbox" checked />
+                  <span>Timestamp otomatis</span>
+                </label>
+              </div>
+
+              <div id="recInterimBox" class="rec-interim hidden"></div>
+
+              <div id="recAudioWrap" class="rec-audio-wrap hidden">
+                <audio id="recAudioPlayer" controls></audio>
+                <div class="inline-btns">
+                  <a id="recAudioDownload" class="btn btn-secondary btn-sm" download="rekaman-kuliah.webm">⬇️ Unduh Audio</a>
+                  <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🤖 Transkrip Ulang via Server</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-head" style="margin-top: 18px; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <h3 style="margin-bottom: 2px;">📝 Hasil Transkrip Kuliah</h3>
+                <span id="recWordStats" class="muted small">0 kata</span>
+              </div>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="recSaveNoteBtn" type="button" class="btn btn-primary btn-sm">💾 Simpan Catatan</button>
+                <button id="recCopyBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
+                <button id="recDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
+                <button id="recDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
+                <button id="recSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Rapikan Teks</button>
+                <button id="recClearBtn" type="button" class="btn btn-ghost btn-sm">Hapus</button>
+              </div>
+            </div>
+
+            <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Ucapan dosen akan langsung muncul otomatis di sini saat Anda klik 'Mulai Rekam & Transkrip' (Anda juga bisa mengeditnya langsung)..."></textarea>
+            <div id="recBrowserHint" class="muted tiny" style="margin-top: 8px;">
+              💡 Transkrip <em>real-time</em> terbaik di <strong>Chrome / Edge / Android Chrome</strong> (gratis &amp; tanpa batas durasi). Jika memakai Firefox/browser lain, audio tetap terekam lalu klik <strong>"🤖 Transkrip Ulang via Server"</strong>.
+            </div>
+          </div>
+
+          <div class="two-col" style="margin-top: 18px;">
+            <!-- Upload audio file transcription -->
+            <div class="card">
+              <h3>📂 Transkrip dari File Rekaman HP</h3>
+              <p class="muted small">Sudah rekam dosen pakai HP? Unggah file <strong>MP3, M4A, WAV, OGG, atau WebM</strong> (maks. 50 MB) untuk diubah jadi teks bertimestamp.</p>
+
+              <div id="audioUploadDropzone" class="dropzone compact" tabindex="0">
+                <input id="audioUploadInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" hidden />
+                <div class="dropzone-title">Klik atau seret file rekaman audio</div>
+                <div id="audioUploadLabel" class="dropzone-sub">MP3, M4A, WAV, OGG, WebM</div>
+              </div>
+
+              <button id="audioTranscribeBtn" type="button" class="btn btn-primary full" disabled>📝 Ubah Rekaman Jadi Teks</button>
+            </div>
+
+            <!-- Saved lecture notes history -->
+            <div class="card">
+              <div class="section-head">
+                <h3>📚 Riwayat Catatan Kuliah (<span id="savedNotesCount">0</span>)</h3>
+                <button id="clearSavedNotesBtn" type="button" class="btn btn-ghost btn-sm">Hapus Semua</button>
+              </div>
+              <div id="savedNotesList" class="saved-list"></div>
             </div>
           </div>
         </section>

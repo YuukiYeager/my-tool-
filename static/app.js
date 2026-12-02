@@ -10,6 +10,7 @@ const TOOL_TITLES = {
   "photo-downloader": "Download Foto (Sosmed & Web)",
   "image-tools": "Kompres & Konversi Gambar",
   "qr-generator": "QR Code Generator",
+  "lecture-recorder": "Rekam & Transkrip Kuliah",
   citation: "Sitasi & Daftar Pustaka",
   gpa: "Kalkulator IPS & IPK",
   pomodoro: "Pomodoro & Tugas Kuliah",
@@ -1206,6 +1207,469 @@ function initQrGenerator() {
   });
 }
 
+/* ==================== 6B. LECTURE RECORDER & SPEECH-TO-TEXT ==================== */
+function initLectureRecorder() {
+  const titleInput = $("#recTitleInput");
+  const langSelect = $("#recLangSelect");
+  const statusPill = $("#recStatusPill");
+  const statusText = $("#recStatusText");
+  const timerEl = $("#recTimer");
+  const meterFill = $("#micMeterFill");
+  const startBtn = $("#recStartBtn");
+  const pauseBtn = $("#recPauseBtn");
+  const stopBtn = $("#recStopBtn");
+  const bookmarkBtn = $("#recBookmarkBtn");
+  const tsCheck = $("#recTimestampCheck");
+  const interimBox = $("#recInterimBox");
+  const audioWrap = $("#recAudioWrap");
+  const audioPlayer = $("#recAudioPlayer");
+  const audioDownload = $("#recAudioDownload");
+  const transcribeRecBtn = $("#recTranscribeRecordedBtn");
+  const transcriptArea = $("#recTranscriptArea");
+  const wordStatsEl = $("#recWordStats");
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  let isRecording = false;
+  let isPaused = false;
+  let recognition = null;
+  let mediaRecorder = null;
+  let mediaStream = null;
+  let audioChunks = [];
+  let lastAudioBlob = null;
+  let lastAudioUrl = null;
+
+  let audioCtx = null;
+  let analyser = null;
+  let meterRaf = null;
+
+  let elapsedSeconds = 0;
+  let timerInterval = null;
+
+  function formatHms(totalSec) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function updateWordStats() {
+    const txt = transcriptArea.value.trim();
+    const words = txt ? txt.split(/\s+/).length : 0;
+    wordStatsEl.textContent = `${words.toLocaleString("id-ID")} kata`;
+  }
+
+  function appendTranscriptLine(text) {
+    const clean = text.trim();
+    if (!clean) return;
+    const prefix = tsCheck.checked ? `[${formatHms(elapsedSeconds)}] ` : "";
+    const sep = transcriptArea.value.trim() ? "\n" : "";
+    transcriptArea.value += `${sep}${prefix}${clean}`;
+    transcriptArea.scrollTop = transcriptArea.scrollHeight;
+    updateWordStats();
+  }
+
+  function startMicVisualizer(stream) {
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        if (!isRecording) {
+          meterFill.style.width = "0%";
+          return;
+        }
+        if (isPaused) {
+          meterFill.style.width = "0%";
+        } else {
+          analyser.getByteFrequencyData(data);
+          const avg = data.reduce((a, b) => a + b, 0) / data.length;
+          const pct = Math.min(100, Math.round((avg / 90) * 100));
+          meterFill.style.width = `${pct}%`;
+        }
+        meterRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch {
+      /* ignore visualizer fallback */
+    }
+  }
+
+  function stopMicVisualizer() {
+    if (meterRaf) cancelAnimationFrame(meterRaf);
+    meterRaf = null;
+    meterFill.style.width = "0%";
+    if (audioCtx) {
+      audioCtx.close().catch(() => {});
+      audioCtx = null;
+    }
+  }
+
+  function startSpeechRecognition() {
+    if (!SpeechRec) return;
+    recognition = new SpeechRec();
+    recognition.lang = langSelect.value;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const transcript = res[0]?.transcript || "";
+        if (res.isFinal) {
+          appendTranscriptLine(transcript);
+        } else {
+          interim += transcript;
+        }
+      }
+      if (interim.trim()) {
+        interimBox.textContent = `🎙️ Mendengarkan: ${interim.trim()}...`;
+        interimBox.classList.remove("hidden");
+      } else {
+        interimBox.classList.add("hidden");
+      }
+    };
+
+    recognition.onerror = (ev) => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        showToast("Izin mikrofon ditolak browser. Izinkan mikrofon lalu coba lagi.", "error");
+      }
+    };
+
+    // Seamless auto-restart so 60–120 minute lectures never stop transcribing!
+    recognition.onend = () => {
+      if (isRecording && !isPaused) {
+        try {
+          recognition.lang = langSelect.value;
+          recognition.start();
+        } catch {
+          setTimeout(() => {
+            if (isRecording && !isPaused) {
+              try {
+                recognition.start();
+              } catch {
+                /* ignore */
+              }
+            }
+          }, 400);
+        }
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function startRecording() {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      showToast("Tidak dapat mengakses mikrofon. Pastikan izin mikrofon aktif di browser.", "error");
+      return;
+    }
+
+    isRecording = true;
+    isPaused = false;
+    elapsedSeconds = 0;
+    timerEl.textContent = "00:00:00";
+    audioChunks = [];
+    lastAudioBlob = null;
+    audioWrap.classList.add("hidden");
+
+    // Start MediaRecorder for saving actual lecture audio
+    try {
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+      mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        if (audioChunks.length) {
+          lastAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
+          lastAudioUrl = URL.createObjectURL(lastAudioBlob);
+          audioPlayer.src = lastAudioUrl;
+          const safeTitle = (titleInput.value.trim() || "rekaman-kuliah").replace(/[^a-zA-Z0-9_-]+/g, "-");
+          audioDownload.href = lastAudioUrl;
+          audioDownload.download = `${safeTitle}.webm`;
+          audioWrap.classList.remove("hidden");
+        }
+      };
+      mediaRecorder.start(1000);
+    } catch {
+      /* fallback without audio file recording */
+    }
+
+    startMicVisualizer(mediaStream);
+
+    if (SpeechRec) {
+      startSpeechRecognition();
+      statusText.textContent = "Merekam & Mentranskrip Live...";
+    } else {
+      statusText.textContent = "Merekam Audio (Klik Transkrip via Server setelah selesai)";
+      showToast("Browser ini tidak mendukung transkrip live. Audio tetap direkam — klik 'Transkrip Ulang via Server' setelah selesai!", "info");
+    }
+
+    statusPill.classList.remove("paused");
+    statusPill.classList.add("recording");
+    startBtn.classList.add("hidden");
+    pauseBtn.classList.remove("hidden");
+    pauseBtn.textContent = "⏸️ Jeda";
+    stopBtn.classList.remove("hidden");
+    bookmarkBtn.disabled = false;
+
+    timerInterval = setInterval(() => {
+      if (!isPaused) {
+        elapsedSeconds++;
+        timerEl.textContent = formatHms(elapsedSeconds);
+      }
+    }, 1000);
+  }
+
+  function togglePause() {
+    if (!isRecording) return;
+    isPaused = !isPaused;
+    if (isPaused) {
+      statusPill.classList.remove("recording");
+      statusPill.classList.add("paused");
+      statusText.textContent = "Dijeda";
+      pauseBtn.textContent = "▶️ Lanjut";
+      interimBox.classList.add("hidden");
+      try {
+        if (recognition) recognition.stop();
+      } catch {
+        /* ignore */
+      }
+      try {
+        if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.pause();
+      } catch {
+        /* ignore */
+      }
+    } else {
+      statusPill.classList.remove("paused");
+      statusPill.classList.add("recording");
+      statusText.textContent = SpeechRec ? "Merekam & Mentranskrip Live..." : "Merekam Audio...";
+      pauseBtn.textContent = "⏸️ Jeda";
+      if (SpeechRec) startSpeechRecognition();
+      try {
+        if (mediaRecorder && mediaRecorder.state === "paused") mediaRecorder.resume();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function stopRecording() {
+    if (!isRecording) return;
+    isRecording = false;
+    isPaused = false;
+    if (timerInterval) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+    }
+    try {
+      if (recognition) recognition.stop();
+    } catch {
+      /* ignore */
+    }
+    recognition = null;
+    try {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+    } catch {
+      /* ignore */
+    }
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
+    stopMicVisualizer();
+
+    statusPill.classList.remove("recording", "paused");
+    statusText.textContent = "Rekaman selesai";
+    interimBox.classList.add("hidden");
+    startBtn.classList.remove("hidden");
+    pauseBtn.classList.add("hidden");
+    stopBtn.classList.add("hidden");
+    bookmarkBtn.disabled = true;
+    showToast("Rekaman kelas selesai! Jangan lupa simpan atau unduh catatan Anda.", "success");
+  }
+
+  startBtn.addEventListener("click", startRecording);
+  pauseBtn.addEventListener("click", togglePause);
+  stopBtn.addEventListener("click", stopRecording);
+
+  bookmarkBtn.addEventListener("click", () => {
+    const sep = transcriptArea.value.trim() ? "\n" : "";
+    transcriptArea.value += `${sep}[${formatHms(elapsedSeconds)} ⭐ POIN PENTING] `;
+    transcriptArea.focus();
+    updateWordStats();
+    showToast("Penanda Poin Penting ditambahkan!", "success");
+  });
+
+  transcriptArea.addEventListener("input", updateWordStats);
+
+  // Server transcription helper (used by both recorded audio & uploaded audio file)
+  async function sendAudioToServer(audioFile, btnEl, defaultLabel) {
+    const fd = new FormData();
+    fd.append("file", audioFile);
+    fd.append("language", langSelect.value);
+    btnEl.disabled = true;
+    btnEl.textContent = "⏳ Mentranskrip audio (mohon tunggu)...";
+    try {
+      const res = await fetch("/api/transcribe/audio", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      if (!data.full_text) {
+        showToast("Tidak ada suara bicara yang terdeteksi jelas di rekaman ini.", "error");
+        return;
+      }
+      const sep = transcriptArea.value.trim() ? "\n\n" : "";
+      transcriptArea.value += `${sep}${data.full_text}`;
+      updateWordStats();
+      showToast(`Transkrip selesai (${data.duration_string}, ${data.word_count} kata)!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = defaultLabel;
+    }
+  }
+
+  transcribeRecBtn.addEventListener("click", async () => {
+    if (!lastAudioBlob) return;
+    const f = new File([lastAudioBlob], "rekaman-kuliah.webm", { type: lastAudioBlob.type || "audio/webm" });
+    await sendAudioToServer(f, transcribeRecBtn, "🤖 Transkrip Ulang via Server");
+  });
+
+  // Upload audio file dropzone
+  let uploadedAudioFile = null;
+  const audioTranscribeBtn = $("#audioTranscribeBtn");
+  bindDropzone($("#audioUploadDropzone"), $("#audioUploadInput"), (files) => {
+    const f = files[0];
+    if (!f) return;
+    uploadedAudioFile = f;
+    $("#audioUploadLabel").textContent = `🎵 ${f.name} (${formatBytes(f.size)})`;
+    audioTranscribeBtn.disabled = false;
+  });
+  audioTranscribeBtn.addEventListener("click", async () => {
+    if (!uploadedAudioFile) return;
+    await sendAudioToServer(uploadedAudioFile, audioTranscribeBtn, "📝 Ubah Rekaman Jadi Teks");
+  });
+
+  // Export & Copy actions
+  $("#recCopyBtn").addEventListener("click", () => {
+    if (!transcriptArea.value.trim()) return;
+    navigator.clipboard.writeText(transcriptArea.value);
+    showToast("Transkrip disalin ke clipboard!", "success");
+  });
+
+  $("#recDownloadTxtBtn").addEventListener("click", () => {
+    const title = titleInput.value.trim() || "Catatan Kuliah";
+    const text = `${title}\nTanggal: ${new Date().toLocaleString("id-ID")}\n${"=".repeat(40)}\n\n${transcriptArea.value}`;
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    triggerDownload(blob, `${title.replace(/[^a-zA-Z0-9_-]+/g, "-")}.txt`);
+  });
+
+  $("#recDownloadMdBtn").addEventListener("click", () => {
+    const title = titleInput.value.trim() || "Catatan Kuliah";
+    const md = `# ${title}\n\n- **Tanggal:** ${new Date().toLocaleString("id-ID")}\n- **Durasi:** ${timerEl.textContent}\n\n---\n\n${transcriptArea.value}\n`;
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    triggerDownload(blob, `${title.replace(/[^a-zA-Z0-9_-]+/g, "-")}.md`);
+  });
+
+  $("#recSendToTextBtn").addEventListener("click", () => {
+    if (!transcriptArea.value.trim()) return;
+    $("#textToolArea").value = transcriptArea.value;
+    $("#textToolArea").dispatchEvent(new Event("input"));
+    switchTool("text-tools");
+    showToast("Transkrip dipindahkan ke Penghitung Kata & Rapikan Teks!", "success");
+  });
+
+  $("#recClearBtn").addEventListener("click", () => {
+    transcriptArea.value = "";
+    updateWordStats();
+  });
+
+  // Saved Lecture Notes in localStorage
+  let savedNotes = JSON.parse(localStorage.getItem("mytool_lecture_notes") || "[]");
+  const savedListEl = $("#savedNotesList");
+  const savedCountEl = $("#savedNotesCount");
+
+  function renderNotes() {
+    savedCountEl.textContent = savedNotes.length;
+    savedListEl.innerHTML = "";
+    if (!savedNotes.length) {
+      savedListEl.innerHTML = `<div class="muted small">Belum ada catatan kuliah tersimpan.</div>`;
+      return;
+    }
+    savedNotes.forEach((note, idx) => {
+      const el = document.createElement("div");
+      el.className = "saved-item";
+      el.innerHTML = `
+        <div style="min-width: 0; flex: 1;">
+          <div class="file-name">${escapeHtml(note.title)}</div>
+          <div class="muted tiny">${escapeHtml(note.date)} • ${escapeHtml(note.duration)} • ${note.words} kata</div>
+        </div>
+        <div class="inline-btns">
+          <button type="button" class="mini-btn" data-act="load">Buka</button>
+          <button type="button" class="mini-btn danger" data-act="del">✕</button>
+        </div>
+      `;
+      el.querySelector('[data-act="load"]').onclick = () => {
+        titleInput.value = note.title;
+        transcriptArea.value = note.text;
+        updateWordStats();
+        showToast(`Catatan "${note.title}" dimuat!`, "success");
+      };
+      el.querySelector('[data-act="del"]').onclick = () => {
+        savedNotes.splice(idx, 1);
+        localStorage.setItem("mytool_lecture_notes", JSON.stringify(savedNotes));
+        renderNotes();
+      };
+      savedListEl.appendChild(el);
+    });
+  }
+
+  $("#recSaveNoteBtn").addEventListener("click", () => {
+    const txt = transcriptArea.value.trim();
+    if (!txt) {
+      showToast("Belum ada teks transkrip untuk disimpan.", "error");
+      return;
+    }
+    const title = titleInput.value.trim() || `Catatan Kuliah ${new Date().toLocaleDateString("id-ID")}`;
+    savedNotes.unshift({
+      title,
+      date: new Date().toLocaleString("id-ID"),
+      duration: timerEl.textContent,
+      words: txt.split(/\s+/).length,
+      text: txt,
+    });
+    localStorage.setItem("mytool_lecture_notes", JSON.stringify(savedNotes));
+    renderNotes();
+    showToast(`Catatan "${title}" tersimpan di browser!`, "success");
+  });
+
+  $("#clearSavedNotesBtn").addEventListener("click", () => {
+    savedNotes = [];
+    localStorage.setItem("mytool_lecture_notes", "[]");
+    renderNotes();
+  });
+
+  renderNotes();
+  updateWordStats();
+}
+
 /* ==================== 7. CITATION GENERATOR ==================== */
 function initCitationGenerator() {
   const fields = ["citeStyle", "citeType", "citeAuthors", "citeYear", "citePublisher", "citeTitle", "citeVolIssue", "citeUrl"];
@@ -1663,6 +2127,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initPhotoDownloader();
   initImageTools();
   initQrGenerator();
+  initLectureRecorder();
   initCitationGenerator();
   initGpaCalculator();
   initPomodoroAndTasks();

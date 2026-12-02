@@ -32,6 +32,7 @@ from app.services.pdf_service import (
     split_pdf,
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
+from app.services.transcribe_service import transcribe_audio_file
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -390,3 +391,20 @@ def api_photo_download_zip(req: PhotoZipRequest) -> Response:
         media_type="application/zip",
         headers={"Content-Disposition": _content_disposition("photos-mytool.zip")},
     )
+
+
+@app.post("/api/transcribe/audio")
+async def api_transcribe_audio(
+    file: UploadFile = File(...),
+    language: str = Form("id-ID"),
+) -> dict:
+    content = await file.read()
+    try:
+        return await run_in_threadpool(
+            transcribe_audio_file,
+            content,
+            file.filename or "recording.wav",
+            language,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

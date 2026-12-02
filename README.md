@@ -18,6 +18,7 @@ Aplikasi web utilitas serbaguna yang menghimpun berbagai kebutuhan harian mahasi
 - **QR Code Generator**: Buat dan unduh QR Code PNG untuk link Google Form, kuesioner skripsi, atau materi presentasi.
 
 ### 🎓 Produktivitas Kuliah
+- **🎙️ Rekam & Transkrip Kuliah (Speech-to-Text)**: Rekam suara dosen di kelas & ubah ucapan menjadi teks *real-time* (Bahasa Indonesia, Inggris, Arab, Melayu) lengkap dengan visualizer mic, timestamp otomatis, penanda **⭐ Poin Penting**, unduh rekaman audio, transkrip file rekaman HP (MP3/M4A/WAV/WebM), simpan riwayat, dan ekspor `.txt` / `.md`.
 - **Generator Sitasi & Daftar Pustaka**: Format otomatis gaya **APA 7th**, **IEEE**, **MLA 9th**, dan **Chicago** lengkap dengan *in-text citation* dan penyimpanan daftar pustaka.
 - **Kalkulator IPS & IPK**: Hitung IPS semester berjalan dan simulasi proyeksi IPK kumulatif.
 - **Pomodoro Focus Timer & Daftar Tugas**: Timer belajar 25/5/15 menit dengan notifikasi audio dan checklist deadline tugas.

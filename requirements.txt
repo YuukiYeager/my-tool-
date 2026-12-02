@@ -5,3 +5,4 @@ pypdf>=5.1.0
 pillow>=11.0.0
 yt-dlp[default]>=2025.1.0
 qrcode[pil]>=8.0
+SpeechRecognition>=3.10.0
