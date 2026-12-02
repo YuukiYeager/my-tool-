@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.services.image_service import compress_image, generate_qr_code
-from app.services.media_service import download_media, has_ffmpeg, inspect_media
+from app.services.media_service import download_media, has_deno, has_ffmpeg, inspect_media
 from app.services.pdf_service import compress_pdf, images_to_pdf, merge_pdfs, split_pdf
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -30,11 +30,16 @@ if STATIC_DIR.exists():
 
 class MediaInspectRequest(BaseModel):
     url: str = Field(..., min_length=5)
+    cookies_browser: str | None = Field(default=None)
+    cookies_txt: str | None = Field(default=None)
 
 
 class MediaDownloadRequest(BaseModel):
     url: str = Field(..., min_length=5)
     mode: str = Field(default="video_best")
+    cookies_browser: str | None = Field(default=None)
+    cookies_txt: str | None = Field(default=None)
+    item_index: int | None = Field(default=None, ge=1)
 
 
 class QrGenerateRequest(BaseModel):
@@ -63,8 +68,9 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyTool — Student Utility Hub",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "ffmpeg_available": has_ffmpeg(),
+        "deno_available": has_deno(),
     }
 
 
@@ -163,7 +169,11 @@ async def api_images_to_pdf(
 @app.post("/api/media/inspect")
 async def api_media_inspect(req: MediaInspectRequest) -> dict:
     try:
-        return inspect_media(req.url)
+        return inspect_media(
+            req.url,
+            cookies_browser=req.cookies_browser,
+            cookies_txt=req.cookies_txt,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -171,7 +181,13 @@ async def api_media_inspect(req: MediaInspectRequest) -> dict:
 @app.post("/api/media/download")
 async def api_media_download(req: MediaDownloadRequest, background_tasks: BackgroundTasks) -> FileResponse:
     try:
-        temp_dir, file_path, safe_name = download_media(req.url, mode=req.mode)
+        temp_dir, file_path, safe_name = download_media(
+            req.url,
+            mode=req.mode,
+            cookies_browser=req.cookies_browser,
+            cookies_txt=req.cookies_txt,
+            item_index=req.item_index,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

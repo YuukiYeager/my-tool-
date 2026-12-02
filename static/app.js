@@ -5,7 +5,7 @@ const TOOL_TITLES = {
   "pdf-merge": "Gabung PDF",
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
-  "media-downloader": "Download Video (YT / IG / TikTok)",
+  "media-downloader": "Download Video & Story",
   "image-tools": "Kompres & Konversi Gambar",
   "qr-generator": "QR Code Generator",
   citation: "Sitasi & Daftar Pustaka",
@@ -147,15 +147,19 @@ async function checkServerHealth() {
     const res = await fetch("/api/health");
     const data = await res.json();
     badge.classList.add("online");
-    badge.querySelector("span:last-child").textContent = data.ffmpeg_available
-      ? "Server Online • FFmpeg Siap"
-      : "Server Online • Mode Standar";
+    const readyParts = [];
+    if (data.ffmpeg_available) readyParts.push("FFmpeg");
+    if (data.deno_available) readyParts.push("Deno");
+    badge.querySelector("span:last-child").textContent =
+      readyParts.length > 0
+        ? `Server Online • ${readyParts.join(" + ")} Siap`
+        : "Server Online • Mode Standar";
 
     if (!data.ffmpeg_available) {
       const note = $("#mediaFfmpegNote");
       note.classList.remove("hidden");
       note.innerHTML =
-        "💡 <strong>Info:</strong> <code>ffmpeg</code> belum terpasang di komputer Anda. Downloader tetap berjalan dengan format MP4/M4A langsung. Pasang FFmpeg bila ingin kualitas 1080p+ atau konversi MP3.";
+        "💡 <strong>Info:</strong> <code>ffmpeg</code> belum terdeteksi. Jalankan <code>uv sync</code> untuk memasang FFmpeg bawaan.";
     }
   } catch {
     badge.querySelector("span:last-child").textContent = "Server tidak terhubung";
@@ -442,19 +446,74 @@ function initPdfSplitAndImg2Pdf() {
   });
 }
 
-/* ==================== 4. MEDIA DOWNLOADER ==================== */
+/* ==================== 4. MEDIA & STORY DOWNLOADER ==================== */
 function initMediaDownloader() {
   const urlInput = $("#mediaUrlInput");
   const inspectBtn = $("#mediaInspectBtn");
   const previewCard = $("#mediaPreviewCard");
   const modeSelect = $("#mediaModeSelect");
   const downloadBtn = $("#mediaDownloadBtn");
+  const cookieBrowserSelect = $("#mediaCookieBrowser");
+  const cookieFileInput = $("#mediaCookieFile");
+  const cookieUploadBtn = $("#mediaCookieUploadBtn");
+  const cookieFileLabel = $("#mediaCookieFileLabel");
+  const cookieClearBtn = $("#mediaCookieClearBtn");
+  const itemWrap = $("#mediaItemWrap");
+  const itemSelect = $("#mediaItemSelect");
+  const itemCountEl = $("#mediaItemCount");
+
   let inspectedUrl = "";
+  let inspectedItems = [];
+  let cookiesTxtContent = "";
+
+  cookieUploadBtn.addEventListener("click", () => cookieFileInput.click());
+  cookieFileInput.addEventListener("change", async () => {
+    const f = cookieFileInput.files?.[0];
+    if (!f) return;
+    cookiesTxtContent = await f.text();
+    cookieFileLabel.textContent = `✅ ${f.name}`;
+    cookieClearBtn.classList.remove("hidden");
+    showToast("File cookies.txt dimuat (hanya dipakai sementara di memori).", "success");
+  });
+  cookieClearBtn.addEventListener("click", () => {
+    cookiesTxtContent = "";
+    cookieFileInput.value = "";
+    cookieFileLabel.textContent = "Belum ada file";
+    cookieClearBtn.classList.add("hidden");
+  });
+
+  // Auto-open cookie hint panel when user pastes a /stories/ URL
+  urlInput.addEventListener("input", () => {
+    if (urlInput.value.toLowerCase().includes("/stories/")) {
+      $("#mediaCookieDetails").open = true;
+    }
+  });
+
+  itemSelect.addEventListener("change", () => {
+    const idx = Number(itemSelect.value);
+    const chosen = inspectedItems.find((it) => it.index === idx);
+    if (!chosen) return;
+    $("#mediaTitle").textContent = chosen.title;
+    $("#mediaDurationBadge").textContent = chosen.duration_string || "--:--";
+    const thumb = $("#mediaThumb");
+    if (chosen.thumbnail) {
+      thumb.src = chosen.thumbnail;
+      thumb.classList.remove("hidden");
+    }
+  });
+
+  function getAuthPayload() {
+    const browser = cookieBrowserSelect.value || null;
+    return {
+      cookies_browser: cookiesTxtContent ? null : browser,
+      cookies_txt: cookiesTxtContent || null,
+    };
+  }
 
   async function inspect() {
     const url = urlInput.value.trim();
     if (!url) {
-      showToast("Masukkan URL video YouTube, Instagram, atau TikTok terlebih dahulu.", "error");
+      showToast("Masukkan URL video, Shorts, Reels, atau Story terlebih dahulu.", "error");
       return;
     }
     inspectBtn.disabled = true;
@@ -464,11 +523,12 @@ function initMediaDownloader() {
       const res = await fetch("/api/media/inspect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, ...getAuthPayload() }),
       });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
       const data = await res.json();
       inspectedUrl = url;
+      inspectedItems = data.items || [];
 
       $("#mediaPlatformBadge").textContent = data.platform;
       $("#mediaDurationBadge").textContent = data.duration_string || "--:--";
@@ -482,17 +542,34 @@ function initMediaDownloader() {
         thumb.classList.add("hidden");
       }
 
+      if (inspectedItems.length > 1) {
+        itemCountEl.textContent = inspectedItems.length;
+        itemSelect.innerHTML = inspectedItems
+          .map(
+            (it) =>
+              `<option value="${it.index}">#${it.index} — ${escapeHtml(it.title)} (${it.duration_string})</option>`
+          )
+          .join("");
+        itemWrap.classList.remove("hidden");
+      } else {
+        itemWrap.classList.add("hidden");
+        itemSelect.innerHTML = "";
+      }
+
       modeSelect.innerHTML = data.modes
-        .map((m) => `<option value="${m.id}">${m.label} — ${m.hint}</option>`)
+        .map((m) => `<option value="${m.id}">${escapeHtml(m.label)} — ${escapeHtml(m.hint)}</option>`)
         .join("");
 
       previewCard.classList.remove("hidden");
-      showToast("Info video berhasil dimuat!", "success");
+      showToast(`Info ${data.platform} berhasil dimuat!`, "success");
     } catch (err) {
+      if (err.message.toLowerCase().includes("cookie")) {
+        $("#mediaCookieDetails").open = true;
+      }
       showToast(err.message, "error");
     } finally {
       inspectBtn.disabled = false;
-      inspectBtn.textContent = "Cek Video";
+      inspectBtn.textContent = "Cek Media";
     }
   }
 
@@ -505,18 +582,27 @@ function initMediaDownloader() {
     const url = inspectedUrl || urlInput.value.trim();
     if (!url) return;
     downloadBtn.disabled = true;
-    downloadBtn.textContent = "⏳ Mengunduh dari server...";
+    downloadBtn.textContent = "⏳ Mengunduh & memproses...";
     try {
+      const payload = {
+        url,
+        mode: modeSelect.value,
+        ...getAuthPayload(),
+      };
+      if (inspectedItems.length > 1 && itemSelect.value) {
+        payload.item_index = Number(itemSelect.value);
+      }
+
       const res = await fetch("/api/media/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, mode: modeSelect.value }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
       const blob = await res.blob();
       const filename = filenameFromDisposition(
         res.headers.get("Content-Disposition"),
-        "video-mytool.mp4"
+        "media-mytool.mp4"
       );
       triggerDownload(blob, filename);
       showToast("Download selesai!", "success");

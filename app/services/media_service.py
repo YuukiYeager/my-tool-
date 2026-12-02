@@ -1,7 +1,8 @@
-"""Media downloader service supporting YouTube, Instagram, TikTok, and more via yt-dlp."""
+"""Universal media & story downloader service via yt-dlp + bundled FFmpeg & Deno."""
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import tempfile
@@ -10,26 +11,102 @@ from urllib.parse import urlparse
 
 import yt_dlp
 
+ALLOWED_COOKIE_BROWSERS = {"chrome", "edge", "firefox", "brave", "opera", "vivaldi"}
+
+
+def get_ffmpeg_path() -> str | None:
+    """Return system ffmpeg path, or fall back to bundled imageio-ffmpeg binary."""
+    sys_ff = shutil.which("ffmpeg")
+    if sys_ff:
+        return sys_ff
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and Path(exe).exists():
+            return exe
+    except Exception:
+        pass
+    return None
+
+
+def get_deno_path() -> str | None:
+    """Return system deno path, or fall back to bundled deno wheel binary."""
+    sys_deno = shutil.which("deno")
+    if sys_deno:
+        return sys_deno
+    try:
+        import deno
+
+        exe = deno.find_deno_bin()
+        if exe and Path(exe).exists():
+            return str(exe)
+    except Exception:
+        pass
+    return None
+
 
 def has_ffmpeg() -> bool:
-    """Return True if ffmpeg is available on PATH."""
-    return shutil.which("ffmpeg") is not None
+    """Return True if ffmpeg (system or bundled) is available."""
+    return get_ffmpeg_path() is not None
+
+
+def has_deno() -> bool:
+    """Return True if deno JS runtime (system or bundled) is available."""
+    return get_deno_path() is not None
 
 
 def detect_platform(url: str) -> str:
-    """Identify media platform from URL."""
-    host = (urlparse(url).hostname or "").lower()
+    """Identify social media / video platform (including Shorts & Stories) from URL."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+
     if any(k in host for k in ("youtube.com", "youtu.be")):
+        if "/shorts/" in path:
+            return "YouTube Shorts"
+        if "music.youtube.com" in host:
+            return "YouTube Music"
         return "YouTube"
     if "instagram.com" in host or "instagr.am" in host:
+        if "/stories/" in path:
+            return "Instagram Story"
+        if "/reel/" in path or "/reels/" in path:
+            return "Instagram Reels"
         return "Instagram"
     if "tiktok.com" in host:
         return "TikTok"
+    if any(k in host for k in ("facebook.com", "fb.watch", "fb.com", "m.facebook.com")):
+        if "/stories/" in path:
+            return "Facebook Story"
+        if "/reel/" in path or "/share/r/" in path:
+            return "Facebook Reels"
+        return "Facebook"
     if any(k in host for k in ("twitter.com", "x.com")):
         return "X / Twitter"
-    if any(k in host for k in ("facebook.com", "fb.watch")):
-        return "Facebook"
-    return "Lainnya"
+    if "threads.net" in host or "threads.com" in host:
+        return "Threads"
+    if "pinterest.com" in host or "pin.it" in host:
+        return "Pinterest"
+    if "reddit.com" in host or "redd.it" in host:
+        return "Reddit"
+    if "bilibili." in host or "b23.tv" in host:
+        return "Bilibili"
+    if "vimeo.com" in host:
+        return "Vimeo"
+    if "soundcloud.com" in host:
+        return "SoundCloud"
+    if "twitch.tv" in host:
+        return "Twitch"
+    if "dailymotion.com" in host or "dai.ly" in host:
+        return "Dailymotion"
+    return "Web / Lainnya"
+
+
+def is_story_url(url: str) -> bool:
+    """Return True if URL looks like a social media Story (which usually needs cookies)."""
+    path = (urlparse(url).path or "").lower()
+    return "/stories/" in path
 
 
 def validate_url(url: str) -> str:
@@ -61,69 +138,196 @@ def sanitize_filename(name: str, fallback: str = "media") -> str:
     return cleaned[:90]
 
 
-def inspect_media(url: str) -> dict:
-    """Fetch metadata for a YouTube / Instagram / TikTok video without downloading."""
-    valid_url = validate_url(url)
-    ydl_opts = {
+def _build_base_ydl_opts(
+    url: str,
+    cookies_browser: str | None = None,
+    cookie_file: Path | None = None,
+) -> dict:
+    """Create base yt-dlp options with bundled FFmpeg, Deno JS runtime, and optional cookies."""
+    opts: dict = {
         "quiet": True,
         "no_warnings": True,
-        "skip_download": True,
-        "noplaylist": True,
-        "socket_timeout": 20,
+        "socket_timeout": 25,
+        "retries": 3,
+        "fragment_retries": 3,
+        "geo_bypass": True,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/132.0.0.0 Safari/537.36"
+            )
+        },
     }
+
+    # Allow playlist extraction for Story links (IG/FB stories can have multiple slides)
+    if not is_story_url(url):
+        opts["noplaylist"] = True
+
+    ffmpeg_exe = get_ffmpeg_path()
+    if ffmpeg_exe:
+        opts["ffmpeg_location"] = ffmpeg_exe
+
+    deno_exe = get_deno_path()
+    if deno_exe:
+        opts["js_runtimes"] = {"deno": {"path": deno_exe}}
+
+    # Optional cookies for Stories or private/age-restricted media
+    if cookie_file and cookie_file.exists():
+        opts["cookiefile"] = str(cookie_file)
+    elif cookies_browser:
+        browser_key = cookies_browser.strip().lower()
+        if browser_key in ALLOWED_COOKIE_BROWSERS:
+            opts["cookiesfrombrowser"] = (browser_key,)
+
+    return opts
+
+
+def _friendly_error(exc: Exception, url: str) -> str:
+    """Translate common yt-dlp errors into helpful Indonesian guidance."""
+    raw = str(exc)
+    low = raw.lower()
+
+    if any(k in low for k in ("could not copy chrome cookie", "permission denied", "dpapi", "failed to decrypt")):
+        return (
+            "Gagal membaca cookie browser karena browser sedang terbuka atau terkunci Windows. "
+            "Solusi: tutup browser sebentar, coba pilih Firefox, atau unggah file cookies.txt "
+            "(bisa diekspor dengan ekstensi 'Get cookies.txt LOCALLY')."
+        )
+    if any(
+        k in low
+        for k in (
+            "login required",
+            "sign in to confirm",
+            "cookies",
+            "not logged in",
+            "authentication",
+            "only available to logged-in",
+            "registered users",
+            "story",
+            "private",
+        )
+    ):
+        if is_story_url(url) or "instagram" in low or "facebook" in low:
+            return (
+                "Konten Story / privat ini memerlukan akun yang sudah login. "
+                "Buka bagian 'Opsi Story & Video Privat (Cookie)' di bawah, lalu pilih browser Anda "
+                "(Chrome/Edge/Firefox) atau unggah file cookies.txt."
+            )
+        return (
+            "Video ini memerlukan verifikasi login / batasan usia. "
+            "Coba aktifkan 'Opsi Story & Video Privat (Cookie)' di bawah (pilih browser atau unggah cookies.txt)."
+        )
+    return f"Gagal memproses media: {raw}"
+
+
+def _write_temp_cookie_file(cookies_txt: str | None) -> tuple[Path | None, Path | None]:
+    """Write uploaded cookies.txt text into a temporary directory if provided."""
+    if not cookies_txt or not cookies_txt.strip():
+        return None, None
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mytool_cookie_"))
+    cookie_path = tmp_dir / "cookies.txt"
+    cookie_path.write_text(cookies_txt, encoding="utf-8")
+    return tmp_dir, cookie_path
+
+
+def inspect_media(
+    url: str,
+    cookies_browser: str | None = None,
+    cookies_txt: str | None = None,
+) -> dict:
+    """Fetch metadata for YouTube, Shorts, IG, TikTok, FB, X, Stories, etc."""
+    valid_url = validate_url(url)
+    cookie_dir, cookie_file = _write_temp_cookie_file(cookies_txt)
+
+    opts = _build_base_ydl_opts(valid_url, cookies_browser=cookies_browser, cookie_file=cookie_file)
+    opts["skip_download"] = True
+
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(valid_url, download=False)
     except Exception as exc:
-        raise ValueError(f"Gagal membaca info video: {exc}") from exc
+        raise ValueError(_friendly_error(exc, valid_url)) from exc
+    finally:
+        if cookie_dir:
+            shutil.rmtree(cookie_dir, ignore_errors=True)
 
     if not info:
         raise ValueError("Tidak ada informasi media yang ditemukan dari URL tersebut.")
 
-    # Handle playlist/carousel wrappers by picking first entry
+    # Collect entries if link is a Story collection or multi-video carousel
+    items: list[dict] = []
     if "entries" in info and info["entries"]:
-        entries = [e for e in info["entries"] if e]
-        if entries:
-            info = entries[0]
+        valid_entries = [e for e in info["entries"] if isinstance(e, dict)]
+        for idx, entry in enumerate(valid_entries[:25], start=1):
+            items.append(
+                {
+                    "index": idx,
+                    "title": entry.get("title") or f"Item #{idx}",
+                    "duration_string": _format_duration(entry.get("duration")),
+                    "thumbnail": entry.get("thumbnail"),
+                    "url": entry.get("webpage_url") or entry.get("url") or valid_url,
+                }
+            )
+        primary = valid_entries[0] if valid_entries else info
+    else:
+        primary = info
 
     ffmpeg_ready = has_ffmpeg()
+    deno_ready = has_deno()
+
+    modes = [
+        {
+            "id": "video_best",
+            "label": "Video Kualitas Terbaik (MP4)",
+            "hint": "Resolusi tertinggi + audio jernih" if ffmpeg_ready else "MP4 terbaik langsung",
+        },
+        {
+            "id": "video_1080",
+            "label": "Video Full HD 1080p (MP4)",
+            "hint": "Tajam untuk presentasi & materi kuliah",
+        },
+        {
+            "id": "video_720",
+            "label": "Video HD 720p (MP4 Hemat)",
+            "hint": "Seimbang antara kualitas & ukuran file",
+        },
+        {
+            "id": "video_480",
+            "label": "Video 480p (Ukuran Kecil)",
+            "hint": "Cepat diunduh & hemat penyimpanan",
+        },
+        {
+            "id": "audio_best",
+            "label": "Audio Saja (MP3 192kbps)" if ffmpeg_ready else "Audio Saja (M4A/WebM)",
+            "hint": "Cocok untuk podcast, rekaman kuliah & musik",
+        },
+    ]
+
     return {
-        "title": info.get("title") or "Untitled Media",
-        "uploader": info.get("uploader") or info.get("channel") or "Unknown",
-        "duration": info.get("duration"),
-        "duration_string": _format_duration(info.get("duration")),
-        "thumbnail": info.get("thumbnail"),
+        "title": primary.get("title") or info.get("title") or "Untitled Media",
+        "uploader": primary.get("uploader") or primary.get("channel") or info.get("uploader") or "Unknown",
+        "duration": primary.get("duration"),
+        "duration_string": _format_duration(primary.get("duration")),
+        "thumbnail": primary.get("thumbnail") or info.get("thumbnail"),
         "platform": detect_platform(valid_url),
-        "view_count": info.get("view_count"),
-        "webpage_url": info.get("webpage_url") or valid_url,
+        "view_count": primary.get("view_count"),
+        "webpage_url": primary.get("webpage_url") or valid_url,
         "has_ffmpeg": ffmpeg_ready,
-        "modes": [
-            {
-                "id": "video_best",
-                "label": "Video Kualitas Terbaik (MP4)",
-                "hint": "HD penuh (merge video+audio)" if ffmpeg_ready else "MP4 terbaik langsung",
-            },
-            {
-                "id": "video_720",
-                "label": "Video 720p (MP4 Hemat)",
-                "hint": "Ideal untuk materi kuliah & penyimpanan",
-            },
-            {
-                "id": "video_480",
-                "label": "Video 480p (Ukuran Kecil)",
-                "hint": "Cepat diunduh & hemat kuota",
-            },
-            {
-                "id": "audio_best",
-                "label": "Audio Saja (MP3)" if ffmpeg_ready else "Audio Saja (M4A/WebM)",
-                "hint": "Cocok untuk podcast, rekaman kuliah & musik",
-            },
-        ],
+        "has_deno": deno_ready,
+        "items": items,
+        "modes": modes,
     }
 
 
-def download_media(url: str, mode: str = "video_best") -> tuple[Path, Path, str]:
-    """Download video or audio into a temp folder.
+def download_media(
+    url: str,
+    mode: str = "video_best",
+    cookies_browser: str | None = None,
+    cookies_txt: str | None = None,
+    item_index: int | None = None,
+) -> tuple[Path, Path, str]:
+    """Download video, short, reel, story, or audio into a temp folder.
 
     Returns (temp_dir, downloaded_file_path, safe_download_filename).
     Caller is responsible for cleaning up temp_dir.
@@ -131,19 +335,26 @@ def download_media(url: str, mode: str = "video_best") -> tuple[Path, Path, str]
     valid_url = validate_url(url)
     ffmpeg_ready = has_ffmpeg()
     temp_dir = Path(tempfile.mkdtemp(prefix="mytool_media_"))
+    cookie_file: Path | None = None
 
-    outtmpl = str(temp_dir / "media.%(ext)s")
-    ydl_opts: dict = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "outtmpl": outtmpl,
-        "socket_timeout": 30,
-        "restrictfilenames": True,
-    }
+    if cookies_txt and cookies_txt.strip():
+        cookie_file = temp_dir / "_cookies.txt"
+        cookie_file.write_text(cookies_txt, encoding="utf-8")
+
+    ydl_opts = _build_base_ydl_opts(valid_url, cookies_browser=cookies_browser, cookie_file=cookie_file)
+    ydl_opts["outtmpl"] = str(temp_dir / "media.%(ext)s")
+    ydl_opts["restrictfilenames"] = True
+
+    # If user picked a specific story/slide from a multi-item link
+    if item_index and item_index >= 1:
+        ydl_opts["playlist_items"] = str(item_index)
+        ydl_opts.pop("noplaylist", None)
+    elif is_story_url(valid_url):
+        # Default to first story item so we return a clean single file
+        ydl_opts["playlist_items"] = "1"
 
     if mode == "audio_best":
-        ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
+        ydl_opts["format"] = "bestaudio/best"
         if ffmpeg_ready:
             ydl_opts["postprocessors"] = [
                 {
@@ -152,21 +363,39 @@ def download_media(url: str, mode: str = "video_best") -> tuple[Path, Path, str]
                     "preferredquality": "192",
                 }
             ]
+    elif mode == "video_1080":
+        if ffmpeg_ready:
+            ydl_opts["format"] = (
+                "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[height<=1080]+bestaudio/"
+                "best[height<=1080][ext=mp4]/best[height<=1080]/best"
+            )
+            ydl_opts["merge_output_format"] = "mp4"
+        else:
+            ydl_opts["format"] = "best[height<=1080][ext=mp4]/best[height<=1080]/best"
     elif mode == "video_720":
         if ffmpeg_ready:
-            ydl_opts["format"] = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]/best"
+            ydl_opts["format"] = (
+                "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[height<=720]+bestaudio/"
+                "best[height<=720][ext=mp4]/best[height<=720]/best"
+            )
             ydl_opts["merge_output_format"] = "mp4"
         else:
-            ydl_opts["format"] = "best[height<=720][ext=mp4]/best[height<=720]/best[ext=mp4]/best"
+            ydl_opts["format"] = "best[height<=720][ext=mp4]/best[height<=720]/best"
     elif mode == "video_480":
         if ffmpeg_ready:
-            ydl_opts["format"] = "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[height<=480]/best"
+            ydl_opts["format"] = (
+                "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[height<=480]+bestaudio/"
+                "best[height<=480][ext=mp4]/best[height<=480]/best"
+            )
             ydl_opts["merge_output_format"] = "mp4"
         else:
-            ydl_opts["format"] = "best[height<=480][ext=mp4]/best[height<=480]/best[ext=mp4]/best"
+            ydl_opts["format"] = "best[height<=480][ext=mp4]/best[height<=480]/best"
     else:  # video_best
         if ffmpeg_ready:
-            ydl_opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+            ydl_opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
             ydl_opts["merge_output_format"] = "mp4"
         else:
             ydl_opts["format"] = "best[ext=mp4]/best"
@@ -174,17 +403,33 @@ def download_media(url: str, mode: str = "video_best") -> tuple[Path, Path, str]
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(valid_url, download=True)
-            title = info.get("title") if isinstance(info, dict) else "media"
+            if isinstance(info, dict) and "entries" in info and info["entries"]:
+                first = next((e for e in info["entries"] if isinstance(e, dict)), {})
+                title = first.get("title") or info.get("title") or "media"
+            elif isinstance(info, dict):
+                title = info.get("title") or "media"
+            else:
+                title = "media"
     except Exception as exc:
         shutil.rmtree(temp_dir, ignore_errors=True)
-        raise ValueError(f"Gagal mengunduh media: {exc}") from exc
+        raise ValueError(_friendly_error(exc, valid_url)) from exc
+    finally:
+        if cookie_file and cookie_file.exists():
+            try:
+                os.remove(cookie_file)
+            except OSError:
+                pass
 
-    files = [p for p in temp_dir.iterdir() if p.is_file() and not p.name.endswith(".part")]
+    files = [
+        p
+        for p in temp_dir.iterdir()
+        if p.is_file() and not p.name.endswith(".part") and not p.name.startswith("_cookies")
+    ]
     if not files:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise ValueError("Unduhan selesai tetapi file hasil tidak ditemukan.")
 
     downloaded_file = max(files, key=lambda p: p.stat().st_size)
     ext = downloaded_file.suffix or ".mp4"
-    safe_name = f"{sanitize_filename(title or 'media')}{ext}"
+    safe_name = f"{sanitize_filename(title)}{ext}"
     return temp_dir, downloaded_file, safe_name

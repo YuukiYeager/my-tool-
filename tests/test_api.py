@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 
 from app.main import app
+from app.services.media_service import detect_platform, is_story_url
 
 
 def _request(method: str, url: str, **kwargs) -> httpx.Response:
@@ -45,11 +46,25 @@ def test_health_and_homepage() -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert "ffmpeg_available" in body
+    assert body["ffmpeg_available"] is True
+    assert body["deno_available"] is True
 
     home = _request("GET", "/")
     assert home.status_code == 200
     assert "MyTool" in home.text
+
+
+def test_platform_and_story_detection() -> None:
+    assert detect_platform("https://www.youtube.com/watch?v=jNQXAC9IVRw") == "YouTube"
+    assert detect_platform("https://www.youtube.com/shorts/abc123") == "YouTube Shorts"
+    assert detect_platform("https://www.facebook.com/reel/123456") == "Facebook Reels"
+    assert detect_platform("https://www.facebook.com/stories/123456") == "Facebook Story"
+    assert detect_platform("https://www.instagram.com/stories/user/123456/") == "Instagram Story"
+    assert detect_platform("https://x.com/user/status/12345") == "X / Twitter"
+    assert detect_platform("https://pin.it/abc123") == "Pinterest"
+    assert detect_platform("https://www.reddit.com/r/python/comments/abc/") == "Reddit"
+    assert is_story_url("https://www.instagram.com/stories/user/123/") is True
+    assert is_story_url("https://www.youtube.com/shorts/abc123") is False
 
 
 def test_pdf_merge() -> None:

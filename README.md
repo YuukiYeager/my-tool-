@@ -11,7 +11,7 @@ Aplikasi web utilitas serbaguna yang menghimpun berbagai kebutuhan harian mahasi
 - **Foto / Gambar ke PDF**: Ubah kumpulan foto catatan atau scan tugas (JPG/PNG/WebP) menjadi satu file PDF rapi (A4 atau ukuran asli).
 
 ### 🎬 Media & Gambar
-- **Video & Audio Downloader**: Unduh video/audio dari **YouTube**, **Instagram**, **TikTok**, dan platform lain yang didukung `yt-dlp` (pilihan kualitas terbaik, 720p, 480p, atau audio saja).
+- **Video, Shorts, Reels & Story Downloader**: Unduh video HD (hingga 1080p+), YouTube Shorts, Reels, Story (Instagram & Facebook via cookie browser / `cookies.txt`), atau audio MP3 dari **YouTube**, **Facebook**, **Instagram**, **TikTok**, **X/Twitter**, **Pinterest**, **Reddit**, dan 1000+ situs lain — sudah dilengkapi **FFmpeg** & **Deno** bawaan otomatis via `uv sync`!
 - **Kompres & Konversi Gambar**: Perkecil ukuran foto dan ubah format ke WebP, JPEG, atau PNG.
 - **QR Code Generator**: Buat dan unduh QR Code PNG untuk link Google Form, kuesioner skripsi, atau materi presentasi.
 

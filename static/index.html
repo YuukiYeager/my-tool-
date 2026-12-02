@@ -49,7 +49,7 @@
         <div class="nav-group">
           <div class="nav-label">Media &amp; Gambar</div>
           <button class="nav-item" data-tool="media-downloader">
-            <span class="nav-icon">🎬</span><span>Download Video (YT/IG/TT)</span>
+            <span class="nav-icon">🎬</span><span>Download Video &amp; Story</span>
           </button>
           <button class="nav-item" data-tool="image-tools">
             <span class="nav-icon">🖼️</span><span>Kompres &amp; Konversi Gambar</span>
@@ -135,10 +135,10 @@
               <h4>Pisah PDF &amp; Foto ke PDF</h4>
               <p>Ambil halaman tertentu dari jurnal/ebook atau ubah foto catatan jadi satu PDF A4.</p>
             </article>
-            <article class="tool-card" data-jump="media-downloader" data-keywords="video download youtube yt instagram ig tiktok tt reels shorts mp4 mp3 audio">
+            <article class="tool-card" data-jump="media-downloader" data-keywords="video download youtube yt shorts instagram ig story facebook fb reels tiktok tt twitter x pinterest reddit mp4 mp3 audio">
               <div class="tool-card-icon accent-rose">🎬</div>
-              <h4>Download Video (YT / IG / TikTok)</h4>
-              <p>Simpan video pembelajaran, Reels, atau audio MP3/M4A untuk dipelajari offline.</p>
+              <h4>Download Video &amp; Story</h4>
+              <p>Simpan video, Shorts, Reels, Story (IG/FB), &amp; MP3 dari YouTube, FB, IG, TikTok, X, dll.</p>
             </article>
             <article class="tool-card" data-jump="image-tools" data-keywords="gambar image compress kompres konversi jpg png webp foto">
               <div class="tool-card-icon accent-amber">🖼️</div>
@@ -300,27 +300,66 @@
           </div>
         </section>
 
-        <!-- 5. MEDIA DOWNLOADER (YT / IG / TIKTOK) -->
+        <!-- 5. MEDIA & STORY DOWNLOADER -->
         <section id="panel-media-downloader" class="tool-panel">
           <div class="panel-header">
             <div>
-              <h2>🎬 Video &amp; Audio Downloader</h2>
-              <p class="muted">Unduh video atau audio dari <strong>YouTube</strong>, <strong>Instagram</strong>, <strong>TikTok</strong>, dan platform lainnya menggunakan <code>yt-dlp</code>.</p>
+              <h2>🎬 Video, Shorts, Reels &amp; Story Downloader</h2>
+              <p class="muted">Unduh video HD, Shorts, Reels, Story, atau audio MP3 dari <strong>YouTube</strong>, <strong>Facebook</strong>, <strong>Instagram</strong>, <strong>TikTok</strong>, <strong>X/Twitter</strong>, <strong>Pinterest</strong>, <strong>Reddit</strong>, dan 1000+ situs lain.</p>
             </div>
           </div>
 
           <div class="card">
             <div class="platform-pills">
-              <span class="pill">▶ YouTube</span>
-              <span class="pill">📸 Instagram Reels/Post</span>
+              <span class="pill">▶ YouTube &amp; Shorts</span>
+              <span class="pill">📘 Facebook &amp; Reels</span>
+              <span class="pill">📸 IG Post, Reels &amp; Story</span>
               <span class="pill">🎵 TikTok</span>
-              <span class="pill">🎧 Ekstrak Audio</span>
+              <span class="pill">𝕏 X / Twitter</span>
+              <span class="pill">📌 Pinterest &amp; Reddit</span>
+              <span class="pill">🎧 MP3 Audio</span>
             </div>
 
             <div class="url-row">
-              <input id="mediaUrlInput" type="url" class="input" placeholder="Tempel link video YouTube, Instagram, atau TikTok di sini..." />
-              <button id="mediaInspectBtn" class="btn btn-primary">Cek Video</button>
+              <input id="mediaUrlInput" type="url" class="input" placeholder="Tempel link YouTube, Shorts, Facebook, IG/Story, TikTok, X, dll..." />
+              <button id="mediaInspectBtn" class="btn btn-primary">Cek Media</button>
             </div>
+
+            <!-- Optional Cookie Settings for Stories & Private Videos -->
+            <details id="mediaCookieDetails" class="cookie-box">
+              <summary>🔐 Opsi Story (IG / FB) &amp; Video Privat — Gunakan Cookie (Opsional)</summary>
+              <div class="cookie-body">
+                <p class="muted tiny" style="margin-bottom: 10px;">
+                  Untuk video publik (YouTube, Shorts, TikTok, FB/IG Reels publik) biarkan kosong.
+                  Khusus <strong>Instagram Story</strong>, <strong>Facebook Story</strong>, atau video privat/batasan usia, aktifkan salah satu opsi di bawah:
+                </p>
+                <div class="two-col-tight">
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="mediaCookieBrowser">Ambil Cookie dari Browser</label>
+                    <select id="mediaCookieBrowser" class="input">
+                      <option value="">Tidak pakai (Konten Publik)</option>
+                      <option value="chrome">Google Chrome</option>
+                      <option value="edge">Microsoft Edge</option>
+                      <option value="firefox">Mozilla Firefox (Paling Stabil)</option>
+                      <option value="brave">Brave</option>
+                      <option value="opera">Opera</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="mediaCookieFile">Atau Unggah File <code>cookies.txt</code></label>
+                    <div class="cookie-file-row">
+                      <input id="mediaCookieFile" type="file" accept=".txt,text/plain" hidden />
+                      <button id="mediaCookieUploadBtn" type="button" class="btn btn-secondary btn-sm">📂 Pilih cookies.txt</button>
+                      <span id="mediaCookieFileLabel" class="muted tiny">Belum ada file</span>
+                      <button id="mediaCookieClearBtn" type="button" class="mini-btn danger hidden" title="Hapus cookie">✕</button>
+                    </div>
+                  </div>
+                </div>
+                <p class="muted tiny" style="margin-top: 8px;">
+                  💡 Tips: Jika Chrome/Edge sedang terbuka dan mengunci cookie di Windows, tutup browser sebentar atau ekspor <code>cookies.txt</code> dengan ekstensi <em>Get cookies.txt LOCALLY</em>. File cookie hanya dipakai sementara saat unduh dan langsung dihapus.
+                </p>
+              </div>
+            </details>
 
             <div id="mediaFfmpegNote" class="info-note hidden"></div>
 
@@ -334,17 +373,22 @@
                 <h3 id="mediaTitle">Judul Video</h3>
                 <p id="mediaUploader" class="muted small">Channel</p>
 
+                <div id="mediaItemWrap" class="form-group hidden">
+                  <label class="field-label" for="mediaItemSelect">Pilih Story / Slide (<span id="mediaItemCount">0</span> item ditemukan)</label>
+                  <select id="mediaItemSelect" class="input"></select>
+                </div>
+
                 <div class="form-group">
                   <label class="field-label" for="mediaModeSelect">Pilih Format &amp; Kualitas</label>
                   <select id="mediaModeSelect" class="input"></select>
                 </div>
 
-                <button id="mediaDownloadBtn" class="btn btn-primary">⬇️ Download Sekarang</button>
+                <button id="mediaDownloadBtn" class="btn btn-primary" style="margin-top: 12px;">⬇️ Download Sekarang</button>
               </div>
             </div>
 
             <div class="muted tiny" style="margin-top: 14px;">
-              Catatan: Gunakan hanya untuk mengunduh materi pembelajaran, arsip pribadi, atau konten yang Anda miliki izinnya. Konten privat mungkin tidak bisa diakses tanpa login.
+              Catatan: Gunakan hanya untuk mengunduh materi pembelajaran, arsip pribadi, atau konten yang Anda miliki izinnya.
             </div>
           </div>
         </section>
