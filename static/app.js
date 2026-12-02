@@ -416,9 +416,34 @@ function initBottomNav() {
       if ($("#sidebar").classList.contains("open")) closeMobileSidebar();
       else openMobileSidebar();
     } else if (act === "search") {
-      if ($("#sidebar").classList.contains("open")) closeMobileSidebar();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      setTimeout(() => $("#globalSearch")?.focus({ preventScroll: true }), 220);
+      if ($("#sidebar").classList.contains("open")) {
+        closeMobileSidebarUi();
+        if (history.state?.drawer) {
+          try {
+            const cur = getCurrentRouteState();
+            history.replaceState({ tool: cur.tool, subtab: cur.subtab }, "", buildRouteHash(cur.tool, cur.subtab));
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      if (getActiveToolId() !== "dashboard") {
+        switchTool("dashboard", null, { preserveScroll: true });
+      }
+      // Synchronous scroll + focus (no setTimeout / preventScroll) so iOS Safari opens the keyboard
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      const searchEl = $("#globalSearch");
+      if (searchEl) {
+        searchEl.focus();
+        const len = searchEl.value.length;
+        try {
+          searchEl.setSelectionRange(len, len);
+        } catch {
+          /* ignore */
+        }
+      }
     } else if (act === "top") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -607,6 +632,15 @@ function initNavigation() {
   $("#openSidebarBtn").addEventListener("click", openMobileSidebar);
   $("#closeSidebarBtn").addEventListener("click", closeMobileSidebar);
   $("#sidebarOverlay").addEventListener("click", closeMobileSidebar);
+
+  // Allow tapping anywhere inside the search pill (including the 🔍 icon) to focus the input on iOS/mobile
+  const searchBox = $("#globalSearch")?.closest(".search-box");
+  if (searchBox) {
+    searchBox.addEventListener("click", (e) => {
+      if (e.target.closest("#globalSearchClear") || e.target === $("#globalSearch")) return;
+      $("#globalSearch")?.focus();
+    });
+  }
 
   // Global search filters dashboard cards and jumps to dashboard
   $("#globalSearch").addEventListener("input", (e) => {
