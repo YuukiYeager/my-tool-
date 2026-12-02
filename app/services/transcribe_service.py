@@ -1,4 +1,4 @@
-"""Audio file transcription service with FFmpeg vocal amplification, denoising, and smart chunking."""
+"""Audio transcription & compression service with FFmpeg adaptive vocal leveling and natural-pause splitting."""
 
 from __future__ import annotations
 
@@ -22,12 +22,17 @@ SUPPORTED_LANGUAGES = {
     "ms-MY": "Bahasa Melayu",
 }
 
+# Adaptive vocal enhancement: removes rumble & hiss, gently denoises, then levels both loud & quiet speech!
 VOCAL_BOOST_FILTERS = [
-    # Primary: cut AC rumble & hiss, denoise gently, dynamically boost quiet voices up to 35x
-    "highpass=f=85,lowpass=f=7500,afftdn=nf=-45:nr=12,dynaudnorm=f=150:g=11:p=0.92:m=35",
-    # Fallback for FFmpeg builds without afftdn
-    "highpass=f=85,lowpass=f=7500,dynaudnorm=f=150:g=11:p=0.92:m=35",
+    "highpass=f=85,lowpass=f=7500,afftdn=nf=-42:nr=10,dynaudnorm=f=150:g=13:p=0.92:m=30",
+    "highpass=f=85,lowpass=f=7500,dynaudnorm=f=150:g=13:p=0.92:m=30",
 ]
+
+AUDIO_COMPRESS_PRESETS = {
+    "light": {"bitrate": "96k", "channels": "1", "rate": "44100", "label": "Jernih (96 kbps)"},
+    "voice": {"bitrate": "48k", "channels": "1", "rate": "24000", "label": "Hemat Suara Kuliah (48 kbps)"},
+    "tiny": {"bitrate": "24k", "channels": "1", "rate": "16000", "label": "Super Kecil (24 kbps)"},
+}
 
 
 def _format_ts(seconds: int) -> str:
@@ -39,10 +44,7 @@ def _format_ts(seconds: int) -> str:
 
 
 def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True) -> bool:
-    """Convert audio to 16kHz mono PCM WAV with optional vocal boost & noise reduction.
-
-    Returns True if vocal boost filter was applied.
-    """
+    """Convert audio to 16kHz mono 16-bit PCM WAV with adaptive vocal leveling."""
     ffmpeg_exe = get_ffmpeg_path()
     if ffmpeg_exe:
         if boost_audio:
@@ -66,7 +68,6 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True)
                 if proc.returncode == 0 and dst_wav.exists() and dst_wav.stat().st_size > 44:
                     return True
 
-        # Plain conversion fallback
         cmd = [
             ffmpeg_exe,
             "-y",
@@ -84,7 +85,6 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True)
         if proc.returncode == 0 and dst_wav.exists() and dst_wav.stat().st_size > 44:
             return False
 
-    # Fallback: if file is already WAV readable by Python's wave module
     if src_path.suffix.lower() == ".wav":
         try:
             with wave.open(str(src_path), "rb"):
@@ -99,21 +99,119 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True)
     )
 
 
-def _audio_rms(raw_pcm: bytes) -> float:
-    """Compute RMS amplitude of 16-bit mono PCM bytes to skip dead-silent chunks."""
-    count = len(raw_pcm) // 2
+def _frame_rms(pcm_slice: bytes) -> float:
+    count = len(pcm_slice) // 2
     if count == 0:
         return 0.0
-    samples = struct.unpack(f"<{count}h", raw_pcm[: count * 2])
-    mean_sq = sum(s * s for s in samples) / count
-    return math.sqrt(mean_sq)
+    samples = struct.unpack(f"<{count}h", pcm_slice[: count * 2])
+    return math.sqrt(sum(s * s for s in samples) / count)
 
 
-AUDIO_COMPRESS_PRESETS = {
-    "light": {"bitrate": "96k", "channels": "1", "rate": "44100", "label": "Jernih (96 kbps)"},
-    "voice": {"bitrate": "48k", "channels": "1", "rate": "24000", "label": "Hemat Suara Kuliah (48 kbps)"},
-    "tiny": {"bitrate": "24k", "channels": "1", "rate": "16000", "label": "Super Kecil (24 kbps)"},
-}
+def _find_smart_speech_segments(
+    wav_path: Path,
+    min_chunk_sec: float = 10.0,
+    target_chunk_sec: float = 18.0,
+    max_chunk_sec: float = 25.0,
+) -> tuple[float, int, bytes, list[tuple[float, float]]]:
+    """Analyze PCM WAV energy to split audio cleanly at natural pauses instead of mid-word.
+
+    Returns (total_duration, sample_rate, raw_pcm_bytes, list of (start_sec, end_sec)).
+    """
+    with wave.open(str(wav_path), "rb") as wf:
+        rate = wf.getframerate() or 16000
+        sampwidth = wf.getsampwidth()
+        channels = wf.getnchannels()
+        nframes = wf.getnframes()
+        raw_pcm = wf.readframes(nframes)
+
+    total_duration = nframes / float(rate)
+    if total_duration <= 0.1 or sampwidth != 2 or channels != 1:
+        return total_duration, rate, raw_pcm, [(0.0, total_duration)]
+
+    # Compute RMS energy in 100ms windows (0.1s resolution)
+    win_sec = 0.1
+    win_bytes = int(rate * win_sec) * 2
+    energies: list[float] = []
+    for pos in range(0, len(raw_pcm), win_bytes):
+        chunk = raw_pcm[pos : pos + win_bytes]
+        if len(chunk) >= 4:
+            energies.append(_frame_rms(chunk))
+
+    if not energies:
+        return total_duration, rate, raw_pcm, []
+
+    # Check if the entire clip is dead silent
+    peak_rms = max(energies)
+    if peak_rms < 55.0:
+        return total_duration, rate, raw_pcm, []
+
+    # Adaptive silence threshold relative to noise floor & speech level —
+    # ALWAYS capped below 32% of speech_ref so nonstop fast speakers are never misclassified as silence!
+    sorted_e = sorted(energies)
+    noise_floor = sorted_e[max(0, int(len(sorted_e) * 0.05))]
+    speech_ref = sorted_e[min(len(sorted_e) - 1, int(len(sorted_e) * 0.85))]
+    raw_thresh = max(85.0, noise_floor * 1.35, speech_ref * 0.16)
+    silence_thresh = min(raw_thresh, max(85.0, speech_ref * 0.32))
+
+    n = len(energies)
+    segments: list[tuple[float, float]] = []
+    cur = 0
+
+    while cur < n:
+        # Skip leading silence
+        while cur < n and energies[cur] < silence_thresh:
+            cur += 1
+        if cur >= n:
+            break
+
+        seg_start = max(0, cur - 2)  # 0.2s pre-roll padding so first syllable is never clipped
+        min_idx = min(n, cur + int(min_chunk_sec / win_sec))
+        target_idx = min(n, cur + int(target_chunk_sec / win_sec))
+        max_idx = min(n, cur + int(max_chunk_sec / win_sec))
+
+        if max_idx >= n:
+            # Near end of clip — trim trailing silence cleanly
+            end_i = n
+            while end_i > cur + 3 and energies[end_i - 1] < silence_thresh:
+                end_i -= 1
+            seg_end = min(n, end_i + 2)
+            segments.append((seg_start * win_sec, min(total_duration, seg_end * win_sec)))
+            break
+
+        # Look for a natural pause (>= 0.3s below silence_thresh) between target_idx and max_idx
+        cut_idx: int | None = None
+        for i in range(target_idx, max_idx - 2):
+            if (
+                energies[i] < silence_thresh
+                and energies[i + 1] < silence_thresh
+                and energies[i + 2] < silence_thresh
+            ):
+                cut_idx = i + 1
+                break
+
+        # Also check slightly earlier (between min_idx and target_idx) for a longer >= 0.5s pause
+        if cut_idx is None:
+            for i in range(target_idx - 1, min_idx, -1):
+                if all(energies[j] < silence_thresh for j in range(i, min(n, i + 5))):
+                    cut_idx = i + 2
+                    break
+
+        # Fast nonstop speaker fallback: pick the quietest 100ms dip between min_idx+4s and max_idx
+        if cut_idx is None:
+            search_lo = min(max_idx - 1, min_idx + 40)
+            best_i = search_lo
+            best_val = energies[search_lo]
+            for i in range(search_lo, max_idx):
+                if energies[i] < best_val:
+                    best_val = energies[i]
+                    best_i = i
+            cut_idx = best_i
+
+        seg_end = min(n, cut_idx + 2)  # 0.2s post-roll safety padding
+        segments.append((seg_start * win_sec, min(total_duration, seg_end * win_sec)))
+        cur = max(cur + 1, cut_idx)
+
+    return total_duration, rate, raw_pcm, segments
 
 
 def compress_audio_file(
@@ -213,12 +311,12 @@ def transcribe_audio_file(
     audio_bytes: bytes,
     filename: str = "recording.wav",
     language: str = "id-ID",
-    chunk_seconds: int = 22,
+    chunk_seconds: int = 20,
     boost_audio: bool = True,
     timestamp_offset: int = 0,
     include_timestamps: bool = True,
 ) -> dict:
-    """Transcribe an uploaded or live-recorded audio clip into clean text segments."""
+    """Transcribe an audio clip using adaptive FFmpeg leveling and natural-pause splitting."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 50 * 1024 * 1024:
@@ -235,10 +333,12 @@ def transcribe_audio_file(
         wav_path = tmp_dir / "normalized.wav"
         boost_applied = _convert_to_pcm_wav(src_path, wav_path, boost_audio=boost_audio)
 
-        with wave.open(str(wav_path), "rb") as wf:
-            frames = wf.getnframes()
-            rate = wf.getframerate() or 16000
-            total_duration = frames / float(rate)
+        total_duration, rate, raw_pcm, speech_spans = _find_smart_speech_segments(
+            wav_path,
+            min_chunk_sec=max(8.0, chunk_seconds * 0.5),
+            target_chunk_sec=float(chunk_seconds),
+            max_chunk_sec=float(chunk_seconds) + 6.0,
+        )
 
         if total_duration <= 0.1:
             raise ValueError("Durasi audio terlalu pendek atau tidak terbaca.")
@@ -247,47 +347,43 @@ def transcribe_audio_file(
         segments: list[dict] = []
         transcript_lines: list[str] = []
 
-        # Shorter 22s chunks prevent Google STT degradation on long lectures (~22 min cap per upload)
-        max_chunks = 60
-        offset = 0.0
-        chunk_idx = 0
+        for seg_start, seg_end in speech_spans[:80]:
+            if seg_end - seg_start < 0.3:
+                continue
+            b_start = int(seg_start * rate) * 2
+            b_end = min(len(raw_pcm), int(seg_end * rate) * 2)
+            pcm_slice = raw_pcm[b_start:b_end]
+            if len(pcm_slice) < 320:
+                continue
 
-        with sr.AudioFile(str(wav_path)) as source:
-            while offset < total_duration and chunk_idx < max_chunks:
-                dur = min(float(chunk_seconds), total_duration - offset)
-                if dur < 0.35:
-                    break
-                audio_data = recognizer.record(source, duration=dur)
+            audio_data = sr.AudioData(pcm_slice, rate, 2)
+            abs_start = int(timestamp_offset + seg_start)
+            abs_end = int(timestamp_offset + seg_end)
+            start_ts = _format_ts(abs_start)
+            end_ts = _format_ts(abs_end)
 
-                # Skip completely dead-silent chunks quickly
-                if _audio_rms(audio_data.get_raw_data(convert_rate=16000, convert_width=2)) < 45.0:
-                    offset += dur
-                    chunk_idx += 1
-                    continue
-
-                abs_start = int(timestamp_offset + offset)
-                abs_end = int(timestamp_offset + offset + dur)
-                start_ts = _format_ts(abs_start)
-                end_ts = _format_ts(abs_end)
-
-                try:
-                    text = recognizer.recognize_google(audio_data, language=lang)
-                    text = (text or "").strip()
-                    if text and lang.startswith("ar"):
-                        text = clean_arabic_text(text)
-                    if text:
-                        segments.append({"start": start_ts, "end": end_ts, "text": text})
-                        line = f"[{start_ts}] {text}" if include_timestamps else text
-                        transcript_lines.append(line)
-                except sr.UnknownValueError:
-                    pass
-                except sr.RequestError as exc:
-                    raise ValueError(
-                        f"Layanan transkripsi online sedang tidak dapat dijangkau: {exc}"
-                    ) from exc
-
-                offset += dur
-                chunk_idx += 1
+            try:
+                text = recognizer.recognize_google(audio_data, language=lang)
+                text = (text or "").strip()
+                if text and lang.startswith("ar"):
+                    text = clean_arabic_text(text)
+                if text:
+                    segments.append(
+                        {
+                            "start_sec": abs_start,
+                            "start": start_ts,
+                            "end": end_ts,
+                            "text": text,
+                        }
+                    )
+                    line = f"[{start_ts}] {text}" if include_timestamps else text
+                    transcript_lines.append(line)
+            except sr.UnknownValueError:
+                pass
+            except sr.RequestError as exc:
+                raise ValueError(
+                    f"Layanan transkripsi online sedang tidak dapat dijangkau: {exc}"
+                ) from exc
 
         full_text = "\n".join(transcript_lines)
         words = len(full_text.split()) if full_text.strip() else 0

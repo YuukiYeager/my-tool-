@@ -1660,13 +1660,13 @@ function initQrGenerator() {
   });
 }
 
-/* ==================== 6B. UNIFIED HYBRID LECTURE RECORDER & AUDIO COMPRESSOR ==================== */
+/* ==================== 6B. ADAPTIVE AUTO-GAIN LECTURE RECORDER & AUDIO COMPRESSOR ==================== */
 function initLectureRecorder() {
   const titleInput = $("#recTitleInput");
   const langSelect = $("#recLangSelect");
-  const boostSelect = $("#recBoostSelect");
   const statusPill = $("#recStatusPill");
   const statusText = $("#recStatusText");
+  const autoGainBadge = $("#recAutoGainBadge");
   const timerEl = $("#recTimer");
   const meterFill = $("#micMeterFill");
   const startBtn = $("#recStartBtn");
@@ -1674,7 +1674,10 @@ function initLectureRecorder() {
   const stopBtn = $("#recStopBtn");
   const bookmarkBtn = $("#recBookmarkBtn");
   const tsCheck = $("#recTimestampCheck");
-  const interimBox = $("#recInterimBox");
+  const progressWrap = $("#recProgressWrap");
+  const progressLabel = $("#recProgressLabel");
+  const progressPct = $("#recProgressPct");
+  const progressFill = $("#recProgressFill");
   const audioWrap = $("#recAudioWrap");
   const audioPlayer = $("#recAudioPlayer");
   const audioDownload = $("#recAudioDownload");
@@ -1683,40 +1686,33 @@ function initLectureRecorder() {
   const transcriptArea = $("#recTranscriptArea");
   const wordStatsEl = $("#recWordStats");
 
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-
   let isRecording = false;
   let isPaused = false;
+  let isTranscribing = false;
 
-  // Layer 1: Anti-lag rolling Web Speech API (instant for normal & fast speakers)
-  let recognition = null;
-  let sessionId = 0;
-  let sessionStartedAt = 0;
-  let lastSpeechAt = 0;
-  let pendingInterim = "";
-  let lastFinalLine = "";
-  let watchdogInterval = null;
-  let recentMicLevel = 0;
-
-  // Layer 2: Automatic Quiet-Voice Rescue (runs in parallel every 12s; only sends
-  // boosted audio to server when mic heard quiet voice that Layer 1 missed!)
-  let rescueRecorder = null;
-  let rescueTimer = null;
-  let liveCapturedInWindow = false;
-  let peakMicInWindow = 0;
-
-  // Web Audio DSP vocal boost chain + full recording stream
+  // Real-time Adaptive Auto-Leveler DSP state
   let rawStream = null;
-  let boostedStream = null;
-  let mediaRecorder = null;
-  let audioChunks = [];
+  let leveledStream = null;
+  let audioCtx = null;
+  let rawAnalyser = null;
+  let outAnalyser = null;
+  let gainNode = null;
+  let currentGain = 2.0;
+  let agcInterval = null;
+  let meterRaf = null;
+
+  // Full continuous recorder (for playback & download)
+  let fullRecorder = null;
+  let fullAudioChunks = [];
   let lastAudioBlob = null;
   let lastAudioUrl = null;
 
-  let audioCtx = null;
-  let gainNode = null;
-  let analyser = null;
-  let meterRaf = null;
+  // Clean 60-second self-contained segments (so even 1-2 hour lectures transcribe
+  // cleanly with zero timeout/size errors on Lokal, Render, AND Vercel!)
+  let segRecorder = null;
+  let segRotateTimer = null;
+  let recordedSegments = []; // [{ blob, startSec }]
+  let pendingBookmarks = []; // [{ sec, label }]
 
   let elapsedSeconds = 0;
   let timerInterval = null;
@@ -1734,33 +1730,27 @@ function initLectureRecorder() {
     wordStatsEl.textContent = `${words.toLocaleString("id-ID")} kata`;
   }
 
-  function appendTranscriptLine(text, customOffsetSec = null) {
-    const clean = (text || "").trim();
-    if (!clean) return;
-    if (clean.toLowerCase() === lastFinalLine.toLowerCase()) return;
-    lastFinalLine = clean;
-
-    const sec = customOffsetSec !== null ? customOffsetSec : elapsedSeconds;
-    const prefix = tsCheck.checked ? `[${formatHms(sec)}] ` : "";
-    const sep = transcriptArea.value.trim() ? "\n" : "";
-    transcriptArea.value += `${sep}${prefix}${clean}`;
-    transcriptArea.scrollTop = transcriptArea.scrollHeight;
-    updateWordStats();
+  function pickRecorderMime() {
+    if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) return "audio/webm;codecs=opus";
+    if (MediaRecorder.isTypeSupported("audio/webm")) return "audio/webm";
+    return "";
   }
 
-  // Live boost adjustment mid-recording
-  boostSelect.addEventListener("change", () => {
-    const g = Number(boostSelect.value) || 5.5;
-    if (gainNode && audioCtx) {
-      gainNode.gain.setTargetAtTime(g, audioCtx.currentTime, 0.05);
-      showToast(`Sensitivitas suara pelan diatur ke ${g}x`, "info");
-    }
-  });
-
-  function setupBoostedAudioChain(stream) {
+  /**
+   * Real-Time Adaptive Auto-Leveler (Noise-Gated Studio AGC):
+   * - Measures raw incoming mic RMS BEFORE gain every 120ms.
+   * - Close/loud speaker -> lowers gain smoothly (0.75x - 1.3x) so voice stays crisp, never clips.
+   * - Quiet/distant speaker -> smoothly lifts gain up to 8.0x + studio compressor!
+   * - Silence -> freezes gain so AC/fan room noise is never pumped up!
+   */
+  function setupAdaptiveAudioChain(stream) {
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const source = audioCtx.createMediaStreamSource(stream);
+
+      // Measure raw input level BEFORE gain to detect near vs far speaker
+      rawAnalyser = audioCtx.createAnalyser();
+      rawAnalyser.fftSize = 512;
 
       const highpass = audioCtx.createBiquadFilter();
       highpass.type = "highpass";
@@ -1770,48 +1760,78 @@ function initLectureRecorder() {
       presence.type = "peaking";
       presence.frequency.value = 2500;
       presence.Q.value = 1.0;
-      presence.gain.value = 4.0;
+      presence.gain.value = 3.5;
 
+      currentGain = 2.0;
       gainNode = audioCtx.createGain();
-      gainNode.gain.value = Number(boostSelect.value) || 5.5;
+      gainNode.gain.value = currentGain;
 
+      // Brickwall safety compressor so sudden claps/coughs never clip even at 8x boost
       const compressor = audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -26;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 9;
-      compressor.attack.value = 0.004;
+      compressor.threshold.value = -20;
+      compressor.knee.value = 16;
+      compressor.ratio.value = 10;
+      compressor.attack.value = 0.003;
       compressor.release.value = 0.16;
 
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
+      outAnalyser = audioCtx.createAnalyser();
+      outAnalyser.fftSize = 256;
 
       const dest = audioCtx.createMediaStreamDestination();
 
+      source.connect(rawAnalyser);
       source.connect(highpass);
       highpass.connect(presence);
       presence.connect(gainNode);
       gainNode.connect(compressor);
-      compressor.connect(analyser);
+      compressor.connect(outAnalyser);
       compressor.connect(dest);
 
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        if (!isRecording) {
-          meterFill.style.width = "0%";
-          recentMicLevel = 0;
+      // Adaptive AGC loop (runs every 120ms)
+      const timeData = new Float32Array(rawAnalyser.fftSize);
+      const TARGET_RMS = 0.15; // Studio -16.5 dBFS broadcast vocal target
+      const NOISE_GATE_RMS = 0.0045; // Below this = room silence (hold gain, don't pump AC hum)
+
+      agcInterval = setInterval(() => {
+        if (!isRecording || isPaused || !rawAnalyser || !gainNode || !audioCtx) return;
+        rawAnalyser.getFloatTimeDomainData(timeData);
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+        const rawRms = Math.sqrt(sumSq / timeData.length);
+
+        if (rawRms < NOISE_GATE_RMS) {
+          autoGainBadge.textContent = `🤫 Hening • Standby (Auto ${currentGain.toFixed(1)}x)`;
           return;
         }
-        if (isPaused) {
-          meterFill.style.width = "0%";
-          recentMicLevel = 0;
+
+        // Compute ideal gain to bring rawRms cleanly to TARGET_RMS
+        const desiredGain = Math.max(0.75, Math.min(8.0, TARGET_RMS / rawRms));
+        // Attack fast if speaker suddenly gets loud (avoid clipping), lift smoothly if quiet
+        const alpha = desiredGain < currentGain ? 0.35 : 0.16;
+        currentGain = currentGain + (desiredGain - currentGain) * alpha;
+        gainNode.gain.setTargetAtTime(currentGain, audioCtx.currentTime, 0.06);
+
+        if (rawRms >= 0.13) {
+          autoGainBadge.textContent = `🎙️ Suara Dekat / Lantang • Auto ${currentGain.toFixed(1)}x`;
+        } else if (rawRms >= 0.04) {
+          autoGainBadge.textContent = `🎙️ Suara Normal • Auto ${currentGain.toFixed(1)}x`;
         } else {
-          analyser.getByteFrequencyData(data);
-          const avg = data.reduce((a, b) => a + b, 0) / data.length;
-          const pct = Math.min(100, Math.round((avg / 55) * 100));
-          recentMicLevel = pct;
-          if (pct > peakMicInWindow) peakMicInWindow = pct;
-          meterFill.style.width = `${pct}%`;
+          autoGainBadge.textContent = `🔊 Suara Pelan / Jauh • Auto-Boost ${currentGain.toFixed(1)}x`;
         }
+      }, 120);
+
+      // Output level visualizer
+      const freqData = new Uint8Array(outAnalyser.frequencyBinCount);
+      const tick = () => {
+        if (!isRecording || isPaused) {
+          meterFill.style.width = "0%";
+          if (isRecording) meterRaf = requestAnimationFrame(tick);
+          return;
+        }
+        outAnalyser.getByteFrequencyData(freqData);
+        const avg = freqData.reduce((a, b) => a + b, 0) / freqData.length;
+        const pct = Math.min(100, Math.round((avg / 60) * 100));
+        meterFill.style.width = `${pct}%`;
         meterRaf = requestAnimationFrame(tick);
       };
       tick();
@@ -1822,250 +1842,174 @@ function initLectureRecorder() {
     }
   }
 
-  function stopAudioChain() {
-    if (meterRaf) cancelAnimationFrame(meterRaf);
-    meterRaf = null;
+  function stopAdaptiveAudioChain() {
+    if (agcInterval) {
+      clearInterval(agcInterval);
+      agcInterval = null;
+    }
+    if (meterRaf) {
+      cancelAnimationFrame(meterRaf);
+      meterRaf = null;
+    }
     meterFill.style.width = "0%";
-    recentMicLevel = 0;
     gainNode = null;
+    rawAnalyser = null;
+    outAnalyser = null;
     if (audioCtx) {
       audioCtx.close().catch(() => {});
       audioCtx = null;
     }
   }
 
-  function pickRecorderMime() {
-    if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) return "audio/webm;codecs=opus";
-    if (MediaRecorder.isTypeSupported("audio/webm")) return "audio/webm";
-    return "";
-  }
-
-  /* ---- Layer 1: Anti-Lag Rolling Fresh Web Speech API ---- */
-  function spawnFreshSpeechSession() {
-    if (!SpeechRec || !isRecording || isPaused) return;
-
-    const myId = ++sessionId;
-    if (recognition) {
-      const old = recognition;
-      recognition = null;
-      old.onresult = null;
-      old.onend = null;
-      old.onerror = null;
-      try {
-        old.stop();
-      } catch {
-        /* ignore */
-      }
-    }
-
-    const rec = new SpeechRec();
-    recognition = rec;
-    rec.lang = langSelect.value;
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-
-    sessionStartedAt = Date.now();
-    lastSpeechAt = Date.now();
-    pendingInterim = "";
-
-    rec.onresult = (event) => {
-      if (myId !== sessionId || !isRecording || isPaused) return;
-      lastSpeechAt = Date.now();
-
-      let interim = "";
-      let gotFinal = false;
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const transcript = res[0]?.transcript || "";
-        if (res.isFinal) {
-          if (transcript.trim()) {
-            liveCapturedInWindow = true;
-            appendTranscriptLine(transcript);
-            gotFinal = true;
-          }
-        } else {
-          interim += transcript;
-        }
-      }
-
-      pendingInterim = interim.trim();
-      if (pendingInterim) {
-        liveCapturedInWindow = true;
-        interimBox.textContent = `🎙️ Mendengarkan: ${pendingInterim}...`;
-        interimBox.classList.remove("hidden");
-      } else {
-        interimBox.classList.add("hidden");
-      }
-
-      // Proactive anti-lag rotation right at natural sentence end after 35s
-      if (gotFinal && Date.now() - sessionStartedAt >= 35000) {
-        rotateSpeechSession(false);
-      }
-    };
-
-    rec.onerror = (ev) => {
-      if (myId !== sessionId) return;
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-        showToast("Izin mikrofon ditolak browser. Izinkan mikrofon lalu coba lagi.", "error");
-        stopRecording();
-      }
-    };
-
-    rec.onend = () => {
-      if (myId !== sessionId) return;
-      if (pendingInterim) {
-        liveCapturedInWindow = true;
-        appendTranscriptLine(pendingInterim);
-        pendingInterim = "";
-        interimBox.classList.add("hidden");
-      }
-      if (isRecording && !isPaused) {
-        setTimeout(() => {
-          if (myId === sessionId && isRecording && !isPaused) {
-            spawnFreshSpeechSession();
-          }
-        }, 120);
-      }
-    };
-
-    try {
-      rec.start();
-    } catch {
-      setTimeout(() => {
-        if (myId === sessionId && isRecording && !isPaused) {
-          spawnFreshSpeechSession();
-        }
-      }, 400);
-    }
-  }
-
-  function rotateSpeechSession(flushInterim) {
-    if (!isRecording || isPaused) return;
-    if (flushInterim && pendingInterim) {
-      liveCapturedInWindow = true;
-      appendTranscriptLine(pendingInterim);
-      pendingInterim = "";
-      interimBox.classList.add("hidden");
-    }
-    spawnFreshSpeechSession();
-  }
-
-  function startSpeechWatchdog() {
-    if (watchdogInterval) clearInterval(watchdogInterval);
-    watchdogInterval = setInterval(() => {
-      if (!isRecording || isPaused || !SpeechRec) return;
-      const now = Date.now();
-      if (now - sessionStartedAt >= 48000) {
-        rotateSpeechSession(true);
-        return;
-      }
-      if (recentMicLevel >= 6 && now - lastSpeechAt >= 10000) {
-        rotateSpeechSession(true);
-      }
-    }, 2500);
-  }
-
-  function stopSpeechWatchdog() {
-    if (watchdogInterval) {
-      clearInterval(watchdogInterval);
-      watchdogInterval = null;
-    }
-  }
-
-  /* ---- Layer 2: Automatic Background Quiet-Voice Rescue (12s Rolling Boosted Segments) ---- */
-  function startQuietVoiceRescueCycle() {
-    if (!isRecording || isPaused || !boostedStream) return;
+  /* ---- 60-Second Self-Contained Segment Recorder (Safe for 1-2 Hour Lectures) ---- */
+  function startSegmentCycle() {
+    if (!isRecording || isPaused || !leveledStream) return;
 
     const mime = pickRecorderMime();
-    const segChunks = [];
-    const segStartOffset = elapsedSeconds;
-    liveCapturedInWindow = false;
-    peakMicInWindow = 0;
+    const localChunks = [];
+    const segStartSec = elapsedSeconds;
 
     try {
-      rescueRecorder = mime ? new MediaRecorder(boostedStream, { mimeType: mime }) : new MediaRecorder(boostedStream);
+      segRecorder = mime ? new MediaRecorder(leveledStream, { mimeType: mime }) : new MediaRecorder(leveledStream);
     } catch {
       return;
     }
 
-    rescueRecorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) segChunks.push(e.data);
+    segRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) localChunks.push(e.data);
     };
 
-    rescueRecorder.onstop = async () => {
-      const hadLiveText = liveCapturedInWindow;
-      const hadQuietAudio = peakMicInWindow >= 4;
-
-      // Only invoke server 35x boost rescue when:
-      // 1) Browser has no live Web Speech API, OR
-      // 2) Mic heard quiet voice that live Web Speech missed completely!
-      if (SpeechRec && hadLiveText) return;
-      if (!hadQuietAudio || !segChunks.length) return;
-
-      const blob = new Blob(segChunks, { type: mime || "audio/webm" });
-      if (blob.size < 1200) return;
-
-      const prevText = interimBox.textContent;
-      const wasHidden = interimBox.classList.contains("hidden");
-      if (wasHidden) {
-        interimBox.textContent = "🔊 Mengangkat suara pelan yang terlewat...";
-        interimBox.classList.remove("hidden");
-      }
-
-      const fd = new FormData();
-      fd.append("file", new File([blob], "rescue.webm", { type: blob.type }));
-      fd.append("language", langSelect.value);
-      fd.append("boost_audio", "true");
-      fd.append("timestamp_offset", String(segStartOffset));
-      fd.append("include_timestamps", tsCheck.checked ? "true" : "false");
-
-      try {
-        const res = await fetch("/api/transcribe/audio", { method: "POST", body: fd });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.full_text && data.full_text.trim()) {
-            const sep = transcriptArea.value.trim() ? "\n" : "";
-            transcriptArea.value += `${sep}${data.full_text.trim()}`;
-            transcriptArea.scrollTop = transcriptArea.scrollHeight;
-            updateWordStats();
-          }
-        }
-      } catch {
-        /* ignore transient network hiccup */
-      } finally {
-        if (wasHidden && !pendingInterim) {
-          interimBox.classList.add("hidden");
-        } else if (!wasHidden) {
-          interimBox.textContent = prevText;
+    segRecorder.onstop = () => {
+      if (localChunks.length) {
+        const blob = new Blob(localChunks, { type: mime || "audio/webm" });
+        if (blob.size > 400) {
+          recordedSegments.push({ blob, startSec: segStartSec });
         }
       }
     };
 
-    rescueRecorder.start();
-    rescueTimer = setTimeout(() => {
-      if (rescueRecorder && rescueRecorder.state === "recording") {
-        rescueRecorder.stop();
+    segRecorder.start();
+    // Seal each clean segment every 60s so payloads stay tiny (~350KB) for accurate server STT
+    segRotateTimer = setTimeout(() => {
+      if (segRecorder && segRecorder.state === "recording") {
+        segRecorder.stop();
       }
       if (isRecording && !isPaused) {
-        startQuietVoiceRescueCycle();
+        startSegmentCycle();
       }
-    }, 12000);
+    }, 60000);
   }
 
-  function stopQuietVoiceRescueCycle() {
-    if (rescueTimer) {
-      clearTimeout(rescueTimer);
-      rescueTimer = null;
+  function stopSegmentCycle() {
+    if (segRotateTimer) {
+      clearTimeout(segRotateTimer);
+      segRotateTimer = null;
     }
-    try {
-      if (rescueRecorder && rescueRecorder.state !== "inactive") {
-        rescueRecorder.stop();
+    return new Promise((resolve) => {
+      if (segRecorder && segRecorder.state !== "inactive") {
+        const prevOnStop = segRecorder.onstop;
+        segRecorder.onstop = () => {
+          if (typeof prevOnStop === "function") prevOnStop();
+          segRecorder = null;
+          resolve();
+        };
+        try {
+          segRecorder.stop();
+        } catch {
+          segRecorder = null;
+          resolve();
+        }
+      } else {
+        segRecorder = null;
+        resolve();
       }
-    } catch {
-      /* ignore */
+    });
+  }
+
+  /* ---- Post-Recording High-Accuracy Sequential Transcription ---- */
+  async function transcribeRecordedSegments() {
+    if (isTranscribing) return;
+    const segmentsToRun = recordedSegments.length
+      ? recordedSegments
+      : lastAudioBlob
+      ? [{ blob: lastAudioBlob, startSec: 0 }]
+      : [];
+
+    if (!segmentsToRun.length) {
+      showToast("Tidak ada audio rekaman untuk ditranskrip.", "error");
+      return;
     }
-    rescueRecorder = null;
+
+    isTranscribing = true;
+    startBtn.disabled = true;
+    transcribeRecBtn.disabled = true;
+    progressWrap.classList.remove("hidden");
+    statusText.textContent = "Sedang mentranskrip seluruh rekaman secara akurat...";
+
+    const allEntries = []; // { sec, text }
+    for (const bm of pendingBookmarks) {
+      allEntries.push({ sec: bm.sec, text: bm.label });
+    }
+
+    try {
+      for (let i = 0; i < segmentsToRun.length; i++) {
+        const seg = segmentsToRun[i];
+        const pct = Math.round(((i) / segmentsToRun.length) * 100);
+        progressLabel.textContent = `Menguatkan suara & mentranskrip bagian ${i + 1} dari ${segmentsToRun.length}...`;
+        progressPct.textContent = `${pct}%`;
+        progressFill.style.width = `${Math.max(8, pct)}%`;
+
+        const fd = new FormData();
+        fd.append("file", new File([seg.blob], `bagian-${i + 1}.webm`, { type: seg.blob.type || "audio/webm" }));
+        fd.append("language", langSelect.value);
+        fd.append("boost_audio", "true");
+        fd.append("timestamp_offset", String(seg.startSec));
+        fd.append("include_timestamps", "false");
+
+        const res = await fetch("/api/transcribe/audio", { method: "POST", body: fd });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+
+        if (Array.isArray(data.segments) && data.segments.length) {
+          for (const s of data.segments) {
+            allEntries.push({ sec: s.start_sec ?? seg.startSec, text: s.text });
+          }
+        } else if (data.full_text && data.full_text.trim()) {
+          allEntries.push({ sec: seg.startSec, text: data.full_text.trim() });
+        }
+
+        // Render live progressive updates after each 60s block finishes!
+        renderSortedEntries(allEntries);
+      }
+
+      progressLabel.textContent = "Transkrip selesai!";
+      progressPct.textContent = "100%";
+      progressFill.style.width = "100%";
+
+      if (!allEntries.length) {
+        showToast("Tidak ada ucapan yang terdeteksi jelas di rekaman ini.", "error");
+      } else {
+        showToast("Seluruh rekaman kelas berhasil ditranskrip secara akurat!", "success");
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      isTranscribing = false;
+      startBtn.disabled = false;
+      transcribeRecBtn.disabled = false;
+      statusText.textContent = "Rekaman & transkrip selesai";
+      setTimeout(() => progressWrap.classList.add("hidden"), 1000);
+    }
+  }
+
+  function renderSortedEntries(entries) {
+    const sorted = [...entries].sort((a, b) => a.sec - b.sec);
+    const lines = sorted.map((e) =>
+      tsCheck.checked ? `[${formatHms(e.sec)}] ${e.text}` : e.text
+    );
+    transcriptArea.value = lines.join("\n");
+    transcriptArea.scrollTop = transcriptArea.scrollHeight;
+    updateWordStats();
   }
 
   async function startRecording() {
@@ -2086,25 +2030,26 @@ function initLectureRecorder() {
     isRecording = true;
     isPaused = false;
     elapsedSeconds = 0;
-    lastFinalLine = "";
-    pendingInterim = "";
     timerEl.textContent = "00:00:00";
-    audioChunks = [];
+    fullAudioChunks = [];
+    recordedSegments = [];
+    pendingBookmarks = [];
     lastAudioBlob = null;
     audioWrap.classList.add("hidden");
+    progressWrap.classList.add("hidden");
 
-    boostedStream = setupBoostedAudioChain(rawStream);
+    leveledStream = setupAdaptiveAudioChain(rawStream);
 
-    // Record full boosted lecture audio
+    // Full continuous recording for audio playback & MP3 compression
     try {
       const mime = pickRecorderMime();
-      mediaRecorder = mime ? new MediaRecorder(boostedStream, { mimeType: mime }) : new MediaRecorder(boostedStream);
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      fullRecorder = mime ? new MediaRecorder(leveledStream, { mimeType: mime }) : new MediaRecorder(leveledStream);
+      fullRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) fullAudioChunks.push(e.data);
       };
-      mediaRecorder.onstop = () => {
-        if (audioChunks.length) {
-          lastAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+      fullRecorder.onstop = () => {
+        if (fullAudioChunks.length) {
+          lastAudioBlob = new Blob(fullAudioChunks, { type: fullRecorder.mimeType || "audio/webm" });
           if (lastAudioUrl) URL.revokeObjectURL(lastAudioUrl);
           lastAudioUrl = URL.createObjectURL(lastAudioBlob);
           audioPlayer.src = lastAudioUrl;
@@ -2114,23 +2059,17 @@ function initLectureRecorder() {
           audioWrap.classList.remove("hidden");
         }
       };
-      mediaRecorder.start(1000);
+      fullRecorder.start(1000);
     } catch {
       /* ignore */
     }
 
-    // Launch BOTH layers seamlessly in parallel!
-    if (SpeechRec) {
-      spawnFreshSpeechSession();
-      startSpeechWatchdog();
-      statusText.textContent = `Merekam Hybrid (Live Anti-Lag + Auto-Angkat Suara Pelan ${boostSelect.value}x)`;
-    } else {
-      statusText.textContent = `Merekam & Transkrip Otomatis (Penguat Suara ${boostSelect.value}x + FFmpeg)`;
-    }
-    startQuietVoiceRescueCycle();
+    startSegmentCycle();
 
     statusPill.classList.remove("paused");
     statusPill.classList.add("recording");
+    statusText.textContent = "Sedang Merekam Kelas...";
+    autoGainBadge.textContent = "🧠 Auto-Leveler Memantau Suara...";
     startBtn.classList.add("hidden");
     pauseBtn.classList.remove("hidden");
     pauseBtn.textContent = "⏸️ Jeda";
@@ -2145,96 +2084,82 @@ function initLectureRecorder() {
     }, 1000);
   }
 
-  function togglePause() {
+  async function togglePause() {
     if (!isRecording) return;
     isPaused = !isPaused;
     if (isPaused) {
       statusPill.classList.remove("recording");
       statusPill.classList.add("paused");
-      statusText.textContent = "Dijeda";
+      statusText.textContent = "Rekaman Dijeda";
+      autoGainBadge.textContent = "⏸️ Dijeda";
       pauseBtn.textContent = "▶️ Lanjut";
-      interimBox.classList.add("hidden");
-      sessionId++;
-      if (pendingInterim) {
-        appendTranscriptLine(pendingInterim);
-        pendingInterim = "";
-      }
+      await stopSegmentCycle();
       try {
-        if (recognition) recognition.stop();
-      } catch {
-        /* ignore */
-      }
-      stopQuietVoiceRescueCycle();
-      try {
-        if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.pause();
+        if (fullRecorder && fullRecorder.state === "recording") fullRecorder.pause();
       } catch {
         /* ignore */
       }
     } else {
       statusPill.classList.remove("paused");
       statusPill.classList.add("recording");
+      statusText.textContent = "Sedang Merekam Kelas...";
       pauseBtn.textContent = "⏸️ Jeda";
-      statusText.textContent = SpeechRec
-        ? `Merekam Hybrid (Live Anti-Lag + Auto-Angkat Suara Pelan ${boostSelect.value}x)`
-        : `Merekam & Transkrip Otomatis (Penguat Suara ${boostSelect.value}x + FFmpeg)`;
-      if (SpeechRec) spawnFreshSpeechSession();
-      startQuietVoiceRescueCycle();
+      startSegmentCycle();
       try {
-        if (mediaRecorder && mediaRecorder.state === "paused") mediaRecorder.resume();
+        if (fullRecorder && fullRecorder.state === "paused") fullRecorder.resume();
       } catch {
         /* ignore */
       }
     }
   }
 
-  function stopRecording() {
+  async function stopRecording() {
     if (!isRecording) return;
     isRecording = false;
     isPaused = false;
-    sessionId++;
 
     if (timerInterval) {
       clearInterval(timerInterval);
       timerInterval = null;
     }
-    stopSpeechWatchdog();
-    stopQuietVoiceRescueCycle();
-
-    if (pendingInterim) {
-      appendTranscriptLine(pendingInterim);
-      pendingInterim = "";
-    }
-    if (recognition) {
-      const old = recognition;
-      recognition = null;
-      old.onend = null;
-      old.onresult = null;
-      try {
-        old.stop();
-      } catch {
-        /* ignore */
-      }
-    }
-    try {
-      if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
-    } catch {
-      /* ignore */
-    }
-    if (rawStream) {
-      rawStream.getTracks().forEach((t) => t.stop());
-      rawStream = null;
-    }
-    boostedStream = null;
-    stopAudioChain();
 
     statusPill.classList.remove("recording", "paused");
-    statusText.textContent = "Rekaman selesai";
-    interimBox.classList.add("hidden");
+    statusText.textContent = "Menyiapkan transkrip akurat...";
+    autoGainBadge.textContent = "🧠 Auto-Leveler Selesai";
     startBtn.classList.remove("hidden");
     pauseBtn.classList.add("hidden");
     stopBtn.classList.add("hidden");
     bookmarkBtn.disabled = true;
-    showToast("Rekaman kelas selesai! Bisa langsung unduh atau kompres ke MP3 hemat.", "success");
+
+    // Wait cleanly for both segment recorder & full recorder to finalize their blobs
+    await stopSegmentCycle();
+
+    await new Promise((resolve) => {
+      if (fullRecorder && fullRecorder.state !== "inactive") {
+        const prev = fullRecorder.onstop;
+        fullRecorder.onstop = () => {
+          if (typeof prev === "function") prev();
+          resolve();
+        };
+        try {
+          fullRecorder.stop();
+        } catch {
+          resolve();
+        }
+      } else {
+        resolve();
+      }
+    });
+
+    if (rawStream) {
+      rawStream.getTracks().forEach((t) => t.stop());
+      rawStream = null;
+    }
+    leveledStream = null;
+    stopAdaptiveAudioChain();
+
+    // Automatically transcribe the full adaptive-leveled recording with natural-pause splitting!
+    await transcribeRecordedSegments();
   }
 
   startBtn.addEventListener("click", startRecording);
@@ -2242,16 +2167,16 @@ function initLectureRecorder() {
   stopBtn.addEventListener("click", stopRecording);
 
   bookmarkBtn.addEventListener("click", () => {
-    const sep = transcriptArea.value.trim() ? "\n" : "";
-    transcriptArea.value += `${sep}[${formatHms(elapsedSeconds)} ⭐ POIN PENTING] `;
-    transcriptArea.focus();
-    updateWordStats();
-    showToast("Penanda Poin Penting ditambahkan!", "success");
+    pendingBookmarks.push({ sec: elapsedSeconds, label: "⭐ POIN PENTING / KISI-KISI" });
+    showToast(`⭐ Poin Penting ditandai di menit ${formatHms(elapsedSeconds)}!`, "success");
   });
 
   transcriptArea.addEventListener("input", updateWordStats);
 
-  // Server transcription helper (with FFmpeg 35x vocal boost!)
+  // Re-transcribe finished recording (e.g. if user changes language after recording)
+  transcribeRecBtn.addEventListener("click", transcribeRecordedSegments);
+
+  // Server transcription helper for uploaded phone audio files
   async function sendAudioToServer(audioFile, btnEl, defaultLabel) {
     const fd = new FormData();
     fd.append("file", audioFile);
@@ -2272,7 +2197,7 @@ function initLectureRecorder() {
       transcriptArea.value += `${sep}${data.full_text}`;
       updateWordStats();
       showToast(
-        `Transkrip selesai (${data.duration_string}, ${data.word_count} kata${data.boost_applied ? " • Penguat Vokal Aktif" : ""})!`,
+        `Transkrip selesai (${data.duration_string}, ${data.word_count} kata${data.boost_applied ? " • Auto-Leveler Aktif" : ""})!`,
         "success"
       );
     } catch (err) {
@@ -2347,12 +2272,6 @@ function initLectureRecorder() {
       "🗜️ Kompres & Unduh MP3",
       audioCompResultBox
     );
-  });
-
-  transcribeRecBtn.addEventListener("click", async () => {
-    if (!lastAudioBlob) return;
-    const f = new File([lastAudioBlob], "rekaman-kuliah.webm", { type: lastAudioBlob.type || "audio/webm" });
-    await sendAudioToServer(f, transcribeRecBtn, "🤖 Transkrip Ulang via Server");
   });
 
   // Upload audio file dropzone

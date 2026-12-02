@@ -735,15 +735,15 @@
           <div class="panel-header">
             <div>
               <h2>🎙️ Rekam, Transkrip Kuliah &amp; Kompres Audio</h2>
-              <p class="muted">Satu tombol pintar: langsung tangkap ucapan cepat secara <em>live</em> sekaligus otomatis mengangkat &amp; mentranskrip suara pelan, plus kompres ukuran file rekaman audio HP Anda.</p>
+              <p class="muted"><strong>Auto-Leveler Cerdas:</strong> Otomatis mendeteksi apakah dosen dekat mikrofon atau bersuara pelan/jauh dan menyeimbangkan volumenya otomatis — lalu mentranskrip seluruh pembicaraan secara utuh &amp; akurat per jeda kalimat begitu rekaman selesai.</p>
             </div>
           </div>
 
           <div class="card">
-            <div class="three-col">
+            <div class="two-col-tight">
               <div class="form-group" style="margin-top: 0;">
                 <label class="field-label" for="recTitleInput">Mata Kuliah / Judul Pertemuan</label>
-                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pert. 6" />
+                <input id="recTitleInput" type="text" class="input" placeholder="Contoh: Pengantar Manajemen — Pertemuan 6" />
               </div>
               <div class="form-group" style="margin-top: 0;">
                 <label class="field-label" for="recLangSelect">Bahasa Dosen</label>
@@ -754,22 +754,16 @@
                   <option value="ms-MY">🇲🇾 Bahasa Melayu</option>
                 </select>
               </div>
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="recBoostSelect">Sensitivitas Suara Pelan</label>
-                <select id="recBoostSelect" class="input">
-                  <option value="2.0">2x — Dekat Mikrofon</option>
-                  <option value="4.0">4x — Kelas Standar</option>
-                  <option value="5.5" selected>5.5x — Otomatis Suara Pelan (Rekomendasi)</option>
-                  <option value="7.5">7.5x — Maksimal / Ruangan Sangat Besar</option>
-                </select>
-              </div>
             </div>
 
             <div class="rec-studio">
               <div class="rec-status-row">
-                <div id="recStatusPill" class="rec-pill">
-                  <span class="rec-dot"></span>
-                  <span id="recStatusText">Siap merekam</span>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <div id="recStatusPill" class="rec-pill">
+                    <span class="rec-dot"></span>
+                    <span id="recStatusText">Siap merekam</span>
+                  </div>
+                  <div id="recAutoGainBadge" class="badge badge-muted">🧠 Auto-Leveler Siap</div>
                 </div>
                 <div id="recTimer" class="rec-timer">00:00:00</div>
               </div>
@@ -779,9 +773,9 @@
               </div>
 
               <div class="rec-controls">
-                <button id="recStartBtn" type="button" class="btn btn-primary">🔴 Mulai Rekam &amp; Transkrip</button>
+                <button id="recStartBtn" type="button" class="btn btn-primary">🔴 Mulai Rekam Kelas</button>
                 <button id="recPauseBtn" type="button" class="btn btn-secondary hidden">⏸️ Jeda</button>
-                <button id="recStopBtn" type="button" class="btn btn-danger hidden">⏹️ Selesai</button>
+                <button id="recStopBtn" type="button" class="btn btn-danger hidden">⏹️ Selesai &amp; Transkrip Semua</button>
                 <button id="recBookmarkBtn" type="button" class="btn btn-secondary" disabled>⭐ Tandai Poin Penting</button>
                 <label class="rec-check">
                   <input id="recTimestampCheck" type="checkbox" checked />
@@ -789,14 +783,22 @@
                 </label>
               </div>
 
-              <div id="recInterimBox" class="rec-interim hidden"></div>
+              <div id="recProgressWrap" class="ocr-progress hidden" style="margin-top: 4px;">
+                <div class="ocr-progress-head">
+                  <span id="recProgressLabel" class="small">Memproses audio &amp; mentranskrip...</span>
+                  <span id="recProgressPct" class="small muted">0%</span>
+                </div>
+                <div class="mic-meter-track">
+                  <div id="recProgressFill" class="mic-meter-fill"></div>
+                </div>
+              </div>
 
               <div id="recAudioWrap" class="rec-audio-wrap hidden">
                 <audio id="recAudioPlayer" controls></audio>
                 <div class="inline-btns" style="flex-wrap: wrap;">
                   <a id="recAudioDownload" class="btn btn-secondary btn-sm" download="rekaman-kuliah.webm">⬇️ Audio Asli</a>
                   <button id="recCompressRecordedBtn" type="button" class="btn btn-secondary btn-sm">🗜️ Kompres MP3 Hemat</button>
-                  <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🤖 Transkrip Ulang (35x Boost)</button>
+                  <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🔄 Transkrip Ulang</button>
                 </div>
               </div>
             </div>
@@ -816,9 +818,9 @@
               </div>
             </div>
 
-            <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Ucapan dosen akan langsung muncul otomatis di sini saat Anda klik 'Mulai Rekam & Transkrip' (Anda juga bisa mengeditnya langsung)..."></textarea>
+            <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Klik 'Mulai Rekam Kelas' saat dosen mulai menjelaskan. Setelah klik 'Selesai & Transkrip Semua', seluruh isi penjelasan dosen akan langsung diubah menjadi teks rapi & akurat di sini..."></textarea>
             <div id="recBrowserHint" class="muted tiny" style="margin-top: 8px;">
-              💡 <strong>Mesin Hybrid Otomatis Aktif:</strong> Menangkap ucapan cepat secara <em>live</em> (anti-lag) sekaligus otomatis mengangkat segmen suara pelan dengan penguat ganda (Web Audio + FFmpeg 35x) tanpa perlu ganti mode!
+              💡 <strong>Auto-Leveler Adaptif + Jeda Napas Alami:</strong> Tidak perlu atur sensitivitas manual — jika dosen dekat mic suara otomatis ditahan agar tidak pecah, jika dosen jauh/pelan suara otomatis diangkat (hingga 8x + FFmpeg 30x), dan audio dipotong tepat di jeda kalimat agar tidak ada kata yang hilang walau dosen bicara cepat!
             </div>
           </div>
 

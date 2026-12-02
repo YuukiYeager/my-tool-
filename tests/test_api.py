@@ -331,3 +331,34 @@ def test_audio_compress_reduces_wav_to_compact_mp3() -> None:
     assert res.headers["content-type"] == "audio/mpeg"
     assert len(res.content) < len(wav_bytes)
     assert float(res.headers["x-saved-percent"]) > 50.0
+
+
+def test_smart_speech_splitter_splits_at_natural_pause() -> None:
+    import math
+    import struct
+    import tempfile
+    import wave
+    from pathlib import Path
+    from app.services.transcribe_service import _find_smart_speech_segments
+
+    sr_rate = 16000
+    # 12s tone (speech #1) + 0.8s silence pause + 8s tone (speech #2)
+    s1 = [int(8000 * math.sin(2 * math.pi * 440 * i / sr_rate)) for i in range(sr_rate * 12)]
+    gap = [0] * int(sr_rate * 0.8)
+    s2 = [int(8000 * math.sin(2 * math.pi * 520 * i / sr_rate)) for i in range(sr_rate * 8)]
+    all_samples = s1 + gap + s2
+
+    tmp = Path(tempfile.mktemp(suffix=".wav"))
+    try:
+        with wave.open(str(tmp), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr_rate)
+            wf.writeframes(struct.pack("<" + "h" * len(all_samples), *all_samples))
+        dur, _, _, spans = _find_smart_speech_segments(tmp, min_chunk_sec=8.0, target_chunk_sec=11.0, max_chunk_sec=15.0)
+        assert dur >= 20.5
+        assert len(spans) == 2
+        # First span should end right around the 12s pause (not mid-sentence!)
+        assert 11.8 <= spans[0][1] <= 12.8
+    finally:
+        tmp.unlink(missing_ok=True)
