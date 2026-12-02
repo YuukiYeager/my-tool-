@@ -7,17 +7,18 @@ with optional Gemini API enhancement when a user provides a Gemini API key or co
 from __future__ import annotations
 
 import difflib
-import json
 import math
-import os
 import re
-import urllib.error
-import urllib.request
 from collections import Counter
 from typing import Any
 
+from app.services.gemini_service import (
+    gemini_generate_text,
+    gemini_review_ai_style,
+    resolve_gemini_key,
+)
+
 MAX_INPUT_CHARS = 200_000
-GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")
 
 # ==================== STOPWORDS & LEXICONS ====================
 
@@ -743,39 +744,6 @@ def _word_count(text: str) -> int:
     return len(re.findall(r"[A-Za-z0-9\u0600-\u06FF]+(?:['’-][A-Za-z0-9\u0600-\u06FF]+)*", text))
 
 
-def _resolve_gemini_key(user_key: str | None) -> str | None:
-    key = (user_key or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()
-    return key if len(key) >= 16 else None
-
-
-def _call_gemini(prompt: str, api_key: str, timeout: int = 25) -> str | None:
-    """Optional Gemini API REST helper using current non-deprecated Flash models."""
-    payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
-    for model in GEMINI_MODELS:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            candidates = data.get("candidates") or []
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts") or []
-                out = "".join(p.get("text", "") for p in parts).strip()
-                if out:
-                    return out
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, KeyError):
-            continue
-    return None
-
-
 def _extract_keywords(text: str, lang: str, top_n: int = 8) -> list[str]:
     """Extract informative domain keywords & two-word keyphrases using TF + bigrams."""
     tokens = _tokenize_content(text, lang)
@@ -816,8 +784,9 @@ def summarize_text(
     language: str = "auto",
     use_gemini: bool = False,
     gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
 ) -> dict[str, Any]:
-    """Summarize text using TextRank + TF-IDF + MMR deduplication (or optional Gemini AI)."""
+    """Summarize text using Gemini AI (when enabled) or built-in TextRank + TF-IDF + MMR engine."""
     raw = (text or "").strip()
     if len(raw) > MAX_INPUT_CHARS:
         raise ValueError("Teks terlalu panjang (maksimal 200.000 karakter).")
@@ -831,7 +800,7 @@ def summarize_text(
         lang = detect_language(raw)
 
     length_mode = length if length in {"short", "medium", "detailed"} else "medium"
-    style_mode = style if style in {"bullets", "paragraph", "key_takeaways"} else "bullets"
+    style_mode = style if style in {"bullets", "paragraph", "key_takeaways", "study_qa"} else "bullets"
 
     sentences = split_sentences(raw)
     if not sentences:
@@ -843,7 +812,7 @@ def summarize_text(
     max_map = {"short": 5, "medium": 8, "detailed": 12}
 
     # Optional Gemini AI abstractive path
-    api_key = _resolve_gemini_key(gemini_api_key) if use_gemini else None
+    api_key = resolve_gemini_key(gemini_api_key) if use_gemini else None
     if api_key:
         lang_label = {"id": "Bahasa Indonesia", "en": "English", "ar": "Bahasa Arab"}[lang]
         len_desc = {
@@ -855,14 +824,15 @@ def summarize_text(
             "bullets": "daftar poin bullet (diawali tanda •)",
             "paragraph": "1–2 paragraf ringkas yang mengalir natural tanpa bullet",
             "key_takeaways": "1 kalimat 'Inti Utama:' diikuti daftar poin bernomor 1, 2, 3",
+            "study_qa": "ringkasan poin kunci diikuti 3–4 pertanyaan & jawaban singkat (Q&A) untuk persiapan ujian",
         }[style_mode]
         prompt = (
-            f"Ringkas teks berikut dalam {lang_label} secara akurat tanpa menambah fakta baru. "
-            f"Panjang ringkasan: {len_desc}. Format output: {style_desc}. "
+            f"Ringkas teks berikut dalam {lang_label} secara akurat, jelas, dan mudah dipelajari mahasiswa "
+            f"tanpa menambah fakta baru. Panjang ringkasan: {len_desc}. Format output: {style_desc}. "
             f"Langsung berikan hasil ringkasannya saja tanpa kalimat pembuka/penutup.\n\n"
-            f"TEKS:\n{raw[:30000]}"
+            f"TEKS:\n{raw[:36000]}"
         )
-        ai_summary = _call_gemini(prompt, api_key)
+        ai_summary, model_used = gemini_generate_text(prompt, tier=gemini_tier, api_key=api_key)
         if ai_summary:
             sum_words = _word_count(ai_summary)
             sum_sents = split_sentences(ai_summary)
@@ -880,6 +850,7 @@ def summarize_text(
                 "style": style_mode,
                 "length": length_mode,
                 "engine": "gemini",
+                "model": model_used,
                 "stats": {
                     "original_words": orig_words,
                     "summary_words": sum_words,
@@ -1028,6 +999,7 @@ def summarize_text(
         "style": style_mode,
         "length": length_mode,
         "engine": "builtin",
+        "model": "builtin-textrank",
         "stats": {
             "original_words": orig_words,
             "summary_words": sum_words,
@@ -1247,8 +1219,9 @@ def paraphrase_text(
     variation: int = 0,
     use_gemini: bool = False,
     gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
 ) -> dict[str, Any]:
-    """Paraphrase Indonesian or English text with multiple academic/natural modes and word diff."""
+    """Paraphrase Indonesian or English text with Gemini AI (when enabled) or built-in engine."""
     raw = (text or "").strip()
     if len(raw) > MAX_INPUT_CHARS:
         raise ValueError("Teks terlalu panjang (maksimal 200.000 karakter).")
@@ -1265,23 +1238,24 @@ def paraphrase_text(
     strength_key = strength if strength in {"light", "medium", "strong"} else "medium"
     var_seed = max(0, int(variation))
 
-    api_key = _resolve_gemini_key(gemini_api_key) if use_gemini else None
+    api_key = resolve_gemini_key(gemini_api_key) if use_gemini else None
     if api_key:
         lang_label = "Bahasa Indonesia" if lang == "id" else "English"
         mode_desc = {
-            "academic": "akademik formal (baku, cocok untuk skripsi/jurnal)",
-            "standard": "standar yang natural, mengalir alami seperti tulisan manusia",
-            "concise": "ringkas, padat, tanpa kata bertele-tele",
-            "casual": "santai, luwes, mudah dipahami untuk presentasi",
+            "academic": "akademik formal (baku, objektif, cocok untuk skripsi/jurnal ilmiah)",
+            "standard": "standar yang natural, mengalir alami seperti tulisan manusia tanpa frasa klise AI",
+            "concise": "ringkas, padat, langsung ke inti tanpa kata bertele-tele",
+            "casual": "santai, luwes, komunikatif untuk presentasi atau catatan belajar",
         }[mode_key]
         prompt = (
             f"Parafrase teks berikut dalam {lang_label} dengan gaya {mode_desc} "
-            f"(tingkat perubahan: {strength_key}, variasi #{var_seed + 1}). "
-            f"Pertahankan 100% makna asli, angka, kutipan langsung, dan sitasi. "
-            f"Langsung tulis hasil parafrasenya saja tanpa penjelasan tambahan.\n\n"
-            f"TEKS ASLI:\n{raw[:30000]}"
+            f"(tingkat perubahan: {strength_key}, variasi ke-{var_seed + 1}). "
+            f"Pertahankan 100% makna asli, angka, kutipan langsung (\"...\"), dan sitasi seperti (Nama, Tahun). "
+            f"Hindari frasa klise AI seperti 'tidak dapat dipungkiri' atau 'dalam era digital saat ini'. "
+            f"Langsung tulis hasil parafrasenya saja tanpa penjelasan pembuka/penutup.\n\n"
+            f"TEKS ASLI:\n{raw[:32000]}"
         )
-        ai_out = _call_gemini(prompt, api_key)
+        ai_out, model_used = gemini_generate_text(prompt, tier=gemini_tier, api_key=api_key)
         if ai_out:
             diff_segments, change_pct = _build_word_diff(raw, ai_out)
             return {
@@ -1292,6 +1266,7 @@ def paraphrase_text(
                 "strength": strength_key,
                 "variation": var_seed,
                 "engine": "gemini",
+                "model": model_used,
                 "stats": {
                     "original_words": orig_words,
                     "paraphrased_words": _word_count(ai_out),
@@ -1315,6 +1290,7 @@ def paraphrase_text(
         "strength": strength_key,
         "variation": var_seed,
         "engine": "builtin",
+        "model": "builtin-nlp",
         "stats": {
             "original_words": orig_words,
             "paraphrased_words": _word_count(paraphrased),
@@ -1341,8 +1317,11 @@ def _moving_average_ttr(words: list[str], window: int = 40) -> float:
 def detect_ai_text(
     text: str,
     language: str = "auto",
+    use_gemini: bool = False,
+    gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
 ) -> dict[str, Any]:
-    """Analyze text across 5 stylometric & linguistic signals to estimate AI vs Human likelihood."""
+    """Analyze text across 5 stylometric signals, optionally enhanced with Gemini Hybrid semantic critique."""
     raw = (text or "").strip()
     if len(raw) > MAX_INPUT_CHARS:
         raise ValueError("Teks terlalu panjang (maksimal 200.000 karakter).")
@@ -1613,6 +1592,37 @@ def detect_ai_text(
         },
     ]
 
+    # Optional Gemini Hybrid Semantic Critique (blends 55% stylometry + 45% Gemini review)
+    engine_used = "builtin"
+    model_used = "builtin-stylometry"
+    gemini_note: str | None = None
+    if use_gemini and resolve_gemini_key(gemini_api_key):
+        g_review, g_model = gemini_review_ai_style(
+            raw,
+            ai_probability,
+            language=lang,
+            api_key=gemini_api_key,
+            tier=gemini_tier,
+        )
+        if g_review:
+            engine_used = "gemini-hybrid"
+            model_used = g_model or "gemini"
+            ai_probability = int(round(max(2.0, min(98.0, 0.55 * ai_probability + 0.45 * g_review["ai_score"]))))
+            human_probability = 100 - ai_probability
+            if ai_probability >= 68:
+                verdict = "Indikasi Kuat Dihasilkan AI"
+                verdict_level = "ai"
+            elif ai_probability >= 40:
+                verdict = "Campuran / Kemungkinan Diedit AI"
+                verdict_level = "mixed"
+            else:
+                verdict = "Kemungkinan Besar Tulisan Manusia"
+                verdict_level = "human"
+            if g_review.get("verdict_note"):
+                gemini_note = g_review["verdict_note"]
+            if g_review.get("tips"):
+                suggestions = g_review["tips"] + [s for s in suggestions if s not in g_review["tips"]][:2]
+
     return {
         "ai_probability": ai_probability,
         "human_probability": human_probability,
@@ -1620,6 +1630,9 @@ def detect_ai_text(
         "verdict_level": verdict_level,
         "confidence": confidence,
         "language": lang,
+        "engine": engine_used,
+        "model": model_used,
+        "gemini_note": gemini_note,
         "stats": {
             "word_count": total_words,
             "sentence_count": len(sentences),
@@ -1632,7 +1645,8 @@ def detect_ai_text(
         "sentences": sentence_analysis,
         "suggestions": suggestions,
         "disclaimer": (
-            "Hasil Cek AI merupakan estimasi probabilistik berbasis pola gaya bahasa (stylometry), "
-            "bukan bukti mutlak. Gunakan sebagai panduan untuk meninjau & menyempurnakan tulisan."
+            "Hasil Cek AI merupakan estimasi probabilistik berbasis pola gaya bahasa (stylometry"
+            + (" + evaluasi semantik Gemini AI" if engine_used == "gemini-hybrid" else "")
+            + "), bukan bukti mutlak. Gunakan sebagai panduan untuk meninjau & menyempurnakan tulisan."
         ),
     }

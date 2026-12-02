@@ -550,3 +550,73 @@ def test_writing_ai_detector_distinguishes_ai_vs_human() -> None:
     # Reject too-short text cleanly with HTTP 400
     res_tiny = _request("POST", "/api/writing/ai-check", json={"text": "Halo ini pendek sekali."})
     assert res_tiny.status_code == 400
+
+
+def test_gemini_endpoints_and_hybrid_integration(monkeypatch) -> None:
+    from app import main as app_main
+    from app.services import writing_service
+
+    # Mock Gemini test endpoint (no network dependency in pytest)
+    monkeypatch.setattr(
+        app_main,
+        "test_gemini_connection",
+        lambda api_key=None, tier="fast": {
+            "ok": True,
+            "model": "gemini-3.5-flash-lite",
+            "tier": tier,
+            "latency_ms": 120,
+            "reply": "Koneksi berhasil.",
+            "server_key_configured": True,
+        },
+    )
+    res_test = _request("POST", "/api/gemini/test", json={"tier": "fast"})
+    assert res_test.status_code == 200
+    assert res_test.json()["ok"] is True
+    assert res_test.json()["model"] == "gemini-3.5-flash-lite"
+
+    # Mock Gemini Vision OCR endpoint
+    monkeypatch.setattr(
+        app_main,
+        "gemini_ocr_image",
+        lambda image_bytes, mime, lang, api_key, tier: ("Catatan Kuliah Algoritma", "gemini-3.5-flash-lite"),
+    )
+    sample_png = _make_sample_image(200, 80, "PNG")
+    res_ocr = _request(
+        "POST",
+        "/api/ocr/gemini",
+        files={"file": ("board.png", sample_png, "image/png")},
+        data={"language": "ind", "gemini_tier": "fast"},
+    )
+    assert res_ocr.status_code == 200
+    assert res_ocr.json()["text"] == "Catatan Kuliah Algoritma"
+    assert res_ocr.json()["engine"] == "gemini"
+
+    # Mock Gemini Hybrid AI Check blending
+    monkeypatch.setattr(writing_service, "resolve_gemini_key", lambda k=None: "AQ.mock_key_1234567890")
+    monkeypatch.setattr(
+        writing_service,
+        "gemini_review_ai_style",
+        lambda text, prob, language="id", api_key=None, tier="fast": (
+            {
+                "ai_score": 88,
+                "verdict_note": "Struktur kalimat sangat simetris dan penuh frasa klise AI.",
+                "tips": ["Ganti frasa klise pembuka dengan data spesifik."],
+            },
+            "gemini-3.5-flash-lite",
+        ),
+    )
+    ai_sample = (
+        "Dalam era digital saat ini, tidak dapat dipungkiri bahwa teknologi memainkan peran penting dalam "
+        "kehidupan sehari-hari mahasiswa di kampus. Selain itu, banyak dampak signifikan yang dirasakan secara "
+        "komprehensif oleh berbagai pihak di lingkungan pendidikan tinggi."
+    )
+    res_hybrid = _request(
+        "POST",
+        "/api/writing/ai-check",
+        json={"text": ai_sample, "use_gemini": True, "gemini_tier": "fast"},
+    )
+    assert res_hybrid.status_code == 200
+    hb = res_hybrid.json()
+    assert hb["engine"] == "gemini-hybrid"
+    assert hb["model"] == "gemini-3.5-flash-lite"
+    assert "simetris" in (hb["gemini_note"] or "")

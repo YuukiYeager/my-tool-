@@ -266,18 +266,225 @@ function initNavigation() {
   });
 }
 
+/* ==================== GLOBAL GEMINI AI STATE & SETTINGS ==================== */
+const GEMINI_STATE = {
+  serverConfigured: false,
+  apiKey: localStorage.getItem("mytool_gemini_key") || "",
+  tier: localStorage.getItem("mytool_gemini_tier") || "fast",
+  enabled: localStorage.getItem("mytool_use_gemini") !== "0",
+};
+
+function isGeminiAvailable() {
+  return Boolean(GEMINI_STATE.serverConfigured || GEMINI_STATE.apiKey.trim().length >= 16);
+}
+
+function isGeminiActive() {
+  return Boolean(GEMINI_STATE.enabled && isGeminiAvailable());
+}
+
+function getGeminiPayload() {
+  const key = GEMINI_STATE.apiKey.trim();
+  return {
+    use_gemini: isGeminiActive(),
+    gemini_api_key: key.length >= 16 ? key : null,
+    gemini_tier: GEMINI_STATE.tier || "fast",
+  };
+}
+
+function syncAllGeminiControls() {
+  const active = isGeminiActive();
+  const avail = isGeminiAvailable();
+  const tierLabels = {
+    fast: "Cepat (gemini-3.5-flash-lite)",
+    balanced: "Seimbang (gemini-4-hydrogen)",
+    pro: "Cerdas / Pro (Gemini 4)",
+  };
+
+  // Topbar pill
+  const topBtn = $("#geminiGlobalBtn");
+  const topLbl = $("#geminiGlobalBtnLabel");
+  if (topBtn && topLbl) {
+    topBtn.classList.toggle("active", active);
+    topLbl.textContent = active ? "Gemini AI Aktif" : avail ? "Gemini AI (Jeda)" : "Atur Gemini AI";
+  }
+
+  // Writing Studio strip
+  const wCheck = $("#writingUseGeminiCheck");
+  const wBadge = $("#writingEngineBadge");
+  const wHint = $("#writingEngineTierHint");
+  if (wCheck) wCheck.checked = active;
+  if (wBadge) {
+    wBadge.textContent = active
+      ? GEMINI_STATE.serverConfigured && !GEMINI_STATE.apiKey
+        ? "✨ Gemini AI Aktif (Server)"
+        : "✨ Gemini AI Aktif"
+      : "Built-in Gratis & Instan";
+    wBadge.className = active ? "badge badge-success" : "badge badge-muted";
+  }
+  if (wHint) {
+    wHint.textContent = active
+      ? `• Mode: ${tierLabels[GEMINI_STATE.tier] || tierLabels.fast}`
+      : avail
+      ? "• Centang untuk mengaktifkan Gemini AI"
+      : "• Tanpa API key (klik Atur untuk hubungkan Gemini)";
+  }
+
+  // Sync per-tool checkboxes (Lecture Recorder & Image OCR)
+  const ocrCheck = $("#ocrUseGeminiCheck");
+  if (ocrCheck && !ocrCheck.dataset.userTouched) ocrCheck.checked = active;
+  const recCheck = $("#recUseGeminiCheck");
+  if (recCheck && !recCheck.dataset.userTouched) recCheck.checked = active;
+
+  // Modal fields
+  const mEnabled = $("#geminiGlobalEnabledCheck");
+  const mTier = $("#geminiGlobalTierSelect");
+  const mKey = $("#geminiGlobalKeyInput");
+  const mStatus = $("#geminiServerStatusBox");
+  if (mEnabled) mEnabled.checked = GEMINI_STATE.enabled && avail;
+  if (mTier) mTier.value = GEMINI_STATE.tier;
+  if (mKey && document.activeElement !== mKey) mKey.value = GEMINI_STATE.apiKey;
+  if (mStatus) {
+    if (GEMINI_STATE.serverConfigured) {
+      mStatus.innerHTML =
+        "✅ <strong>Server sudah terhubung ke Gemini API Key</strong> (dari <code>.env</code> / Environment Variable). Kamu tidak perlu menempel key lagi di browser!";
+    } else if (GEMINI_STATE.apiKey.trim().length >= 16) {
+      mStatus.innerHTML =
+        "✅ <strong>Gemini API Key Browser tersimpan lokal.</strong> Siap dipakai untuk semua fitur di perangkat ini.";
+    } else {
+      mStatus.innerHTML =
+        "💡 <strong>Belum ada Gemini API Key.</strong> MyTool tetap berjalan normal memakai mesin bawaan gratis — atau tempel API Key dari <em>aistudio.google.com</em> di bawah untuk mengaktifkan Gemini AI.";
+    }
+  }
+}
+
+function openGeminiModal() {
+  syncAllGeminiControls();
+  const box = $("#geminiTestResultBox");
+  if (box) {
+    box.classList.add("hidden");
+    box.classList.remove("error");
+  }
+  $("#geminiModalBackdrop")?.classList.remove("hidden");
+}
+
+function closeGeminiModal() {
+  $("#geminiModalBackdrop")?.classList.add("hidden");
+}
+
+function initGeminiSettings() {
+  const backdrop = $("#geminiModalBackdrop");
+  const testBox = $("#geminiTestResultBox");
+  const testBtn = $("#geminiGlobalTestBtn");
+  const saveBtn = $("#geminiGlobalSaveBtn");
+
+  $("#geminiGlobalBtn")?.addEventListener("click", openGeminiModal);
+  $("#geminiModalCloseBtn")?.addEventListener("click", closeGeminiModal);
+  backdrop?.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeGeminiModal();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && backdrop && !backdrop.classList.contains("hidden")) {
+      closeGeminiModal();
+    }
+  });
+
+  saveBtn?.addEventListener("click", () => {
+    const keyVal = ($("#geminiGlobalKeyInput").value || "").trim();
+    const tierVal = $("#geminiGlobalTierSelect").value || "fast";
+    const enabledVal = Boolean($("#geminiGlobalEnabledCheck").checked);
+
+    if (keyVal && keyVal.length < 16) {
+      showToast("API key Gemini terlihat terlalu pendek (minimal 16 karakter).", "error");
+      return;
+    }
+
+    GEMINI_STATE.apiKey = keyVal;
+    GEMINI_STATE.tier = tierVal;
+    GEMINI_STATE.enabled = enabledVal || Boolean(keyVal);
+    if (keyVal) localStorage.setItem("mytool_gemini_key", keyVal);
+    else localStorage.removeItem("mytool_gemini_key");
+    localStorage.setItem("mytool_gemini_tier", tierVal);
+    localStorage.setItem("mytool_use_gemini", GEMINI_STATE.enabled ? "1" : "0");
+
+    // Reset per-tool manual override so global toggle takes immediate effect
+    const ocrCheck = $("#ocrUseGeminiCheck");
+    const recCheck = $("#recUseGeminiCheck");
+    if (ocrCheck) delete ocrCheck.dataset.userTouched;
+    if (recCheck) delete recCheck.dataset.userTouched;
+
+    syncAllGeminiControls();
+    showToast(
+      isGeminiActive()
+        ? "Pengaturan Gemini AI disimpan & aktif di seluruh MyTool!"
+        : "Pengaturan disimpan (Mode Built-in Gratis aktif).",
+      "success"
+    );
+    closeGeminiModal();
+  });
+
+  $("#geminiGlobalClearBtn")?.addEventListener("click", () => {
+    GEMINI_STATE.apiKey = "";
+    localStorage.removeItem("mytool_gemini_key");
+    $("#geminiGlobalKeyInput").value = "";
+    if (!GEMINI_STATE.serverConfigured) {
+      GEMINI_STATE.enabled = false;
+      localStorage.setItem("mytool_use_gemini", "0");
+    }
+    syncAllGeminiControls();
+    showToast("API key browser dihapus.", "info");
+  });
+
+  testBtn?.addEventListener("click", async () => {
+    const keyVal = ($("#geminiGlobalKeyInput").value || "").trim();
+    const tierVal = $("#geminiGlobalTierSelect").value || "fast";
+    testBtn.disabled = true;
+    testBtn.textContent = "⏳ Menguji koneksi...";
+    testBox.classList.add("hidden");
+    testBox.classList.remove("error");
+    try {
+      const res = await fetch("/api/gemini/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: keyVal.length >= 16 ? keyVal : null,
+          tier: tierVal,
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      testBox.innerHTML = `✅ <strong>Terhubung ke Gemini API!</strong> Model aktif: <code>${escapeHtml(data.model)}</code> • Respons: <strong>${data.latency_ms} ms</strong>`;
+      testBox.classList.remove("hidden");
+      showToast(`Koneksi Gemini berhasil (${data.model}, ${data.latency_ms} ms)!`, "success");
+    } catch (err) {
+      testBox.textContent = `❌ ${err.message}`;
+      testBox.classList.add("error");
+      testBox.classList.remove("hidden");
+      showToast(err.message, "error");
+    } finally {
+      testBtn.disabled = false;
+      testBtn.textContent = "🧪 Tes Koneksi";
+    }
+  });
+
+  syncAllGeminiControls();
+}
+
 async function checkServerHealth() {
   const badge = $("#serverStatusBadge");
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
     badge.classList.add("online");
+    GEMINI_STATE.serverConfigured = Boolean(data.gemini_configured);
+    syncAllGeminiControls();
+
     const readyParts = [];
+    if (data.gemini_configured) readyParts.push("Gemini AI");
     if (data.ffmpeg_available) readyParts.push("FFmpeg");
     if (data.deno_available) readyParts.push("Deno");
     badge.querySelector("span:last-child").textContent =
       readyParts.length > 0
-        ? `Server Online • ${readyParts.join(" + ")} Siap`
+        ? `Server Online • ${readyParts.join(" + ")}`
         : "Server Online • Mode Standar";
 
     if (!data.ffmpeg_available) {
@@ -1292,19 +1499,57 @@ function initImageOcr() {
     }
   }
 
+  const ocrUseGeminiCheck = $("#ocrUseGeminiCheck");
+  ocrUseGeminiCheck?.addEventListener("change", () => {
+    ocrUseGeminiCheck.dataset.userTouched = "1";
+  });
+
   async function runOcr() {
     if (!currentFile || isRunning) return;
     isRunning = true;
     runBtn.disabled = true;
     runBtn.textContent = "⏳ Sedang membaca teks...";
     progressWrap.classList.remove("hidden");
-    statusLabel.textContent = "Memuat engine OCR (Tesseract.js)...";
-    percentLabel.textContent = "5%";
-    progressFill.style.width = "5%";
+    const useGeminiOcr = Boolean(ocrUseGeminiCheck?.checked && isGeminiAvailable());
 
     try {
-      const Tesseract = await loadTesseractJs();
       const lang = langSelect.value || "ind+eng";
+      if (useGeminiOcr) {
+        statusLabel.textContent = "🧠 Membaca gambar dengan Gemini Vision OCR...";
+        percentLabel.textContent = "40%";
+        progressFill.style.width = "40%";
+        try {
+          const gCfg = getGeminiPayload();
+          const fd = new FormData();
+          fd.append("file", currentFile);
+          fd.append("language", lang);
+          fd.append("gemini_tier", gCfg.gemini_tier);
+          if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
+          const res = await fetch("/api/ocr/gemini", { method: "POST", body: fd });
+          if (!res.ok) throw new Error(await parseErrorResponse(res));
+          const data = await res.json();
+          percentLabel.textContent = "100%";
+          progressFill.style.width = "100%";
+          statusLabel.textContent = "Gemini Vision OCR selesai!";
+
+          outputArea.value = data.text || "(Tidak ada teks terbaca dari gambar ini.)";
+          const finalWords = data.word_count || 0;
+          resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • ✨ Gemini Vision OCR (${data.model || "gemini"})`;
+          outputArea.setAttribute("dir", "auto");
+          $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
+          resultWrap.classList.remove("hidden");
+          showToast(`Teks dibaca akurat oleh Gemini Vision (${data.model})!`, "success");
+          return;
+        } catch (gErr) {
+          statusLabel.textContent = "Gemini sibuk — beralih otomatis ke Tesseract OCR...";
+        }
+      }
+
+      statusLabel.textContent = "Memuat engine OCR (Tesseract.js)...";
+      percentLabel.textContent = "5%";
+      progressFill.style.width = "5%";
+
+      const Tesseract = await loadTesseractJs();
       const psm = psmSelect.value || "3";
       const useBest = bestModelCheck.checked;
       const sourceInput = await preprocessImageForOcr(currentFile, enhanceCheck.checked);
@@ -1963,7 +2208,11 @@ function initLectureRecorder() {
       for (let i = 0; i < segmentsToRun.length; i++) {
         const seg = segmentsToRun[i];
         const pct = Math.round(((i) / segmentsToRun.length) * 100);
-        progressLabel.textContent = `Menghapus noise (RNNoise) & mentranskrip bagian ${i + 1} dari ${segmentsToRun.length}...`;
+        const recGeminiOn = Boolean($("#recUseGeminiCheck")?.checked && isGeminiAvailable());
+        const gCfg = getGeminiPayload();
+        progressLabel.textContent = recGeminiOn
+          ? `Menghapus noise (RNNoise) & transkrip Gemini AI bagian ${i + 1} dari ${segmentsToRun.length}...`
+          : `Menghapus noise (RNNoise) & mentranskrip bagian ${i + 1} dari ${segmentsToRun.length}...`;
         progressPct.textContent = `${pct}%`;
         progressFill.style.width = `${Math.max(8, pct)}%`;
 
@@ -1973,6 +2222,8 @@ function initLectureRecorder() {
         fd.append("boost_audio", "true");
         fd.append("timestamp_offset", String(seg.startSec));
         fd.append("include_timestamps", "false");
+        fd.append("use_gemini", recGeminiOn ? "true" : "false");
+        if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
 
         const res = await fetch("/api/transcribe/audio", { method: "POST", body: fd });
         if (!res.ok) throw new Error(await parseErrorResponse(res));
@@ -2184,24 +2435,34 @@ function initLectureRecorder() {
   // Re-transcribe finished recording (e.g. if user changes language after recording)
   transcribeRecBtn.addEventListener("click", transcribeRecordedSegments);
 
+  const recUseGeminiCheck = $("#recUseGeminiCheck");
+  recUseGeminiCheck?.addEventListener("change", () => {
+    recUseGeminiCheck.dataset.userTouched = "1";
+  });
+
   // Server transcription helper for uploaded phone audio files
   async function sendAudioToServer(audioFile, btnEl, defaultLabel, resultBannerEl = null) {
+    const recGeminiOn = Boolean(recUseGeminiCheck?.checked && isGeminiAvailable());
+    const gCfg = getGeminiPayload();
     const fd = new FormData();
     fd.append("file", audioFile);
     fd.append("language", langSelect.value);
     fd.append("boost_audio", "true");
     fd.append("include_timestamps", tsCheck.checked ? "true" : "false");
+    fd.append("use_gemini", recGeminiOn ? "true" : "false");
+    if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
 
     const startedAt = Date.now();
+    const labelBase = recGeminiOn ? "⏳ Membersihkan noise & transkrip Gemini AI..." : "⏳ Membersihkan noise & mentranskrip...";
     btnEl.disabled = true;
-    btnEl.textContent = "⏳ Membersihkan noise & mentranskrip... (0d)";
+    btnEl.textContent = `${labelBase} (0d)`;
     if (resultBannerEl) {
       resultBannerEl.classList.add("hidden");
       resultBannerEl.classList.remove("error");
     }
     const tickId = setInterval(() => {
       const sec = Math.floor((Date.now() - startedAt) / 1000);
-      btnEl.textContent = `⏳ Membersihkan noise & mentranskrip... (${sec}d)`;
+      btnEl.textContent = `${labelBase} (${sec}d)`;
     }, 1000);
 
     try {
@@ -2222,13 +2483,14 @@ function initLectureRecorder() {
       const sep = transcriptArea.value.trim() ? "\n\n" : "";
       transcriptArea.value += `${sep}${data.full_text}`;
       updateWordStats();
+      const modelTag = data.engine === "gemini" ? ` • ✨ ${escapeHtml(data.model || "Gemini")}` : "";
       if (resultBannerEl) {
-        resultBannerEl.innerHTML = `✅ Selesai dalam <strong>${elapsedSec}d</strong> • Durasi <strong>${escapeHtml(data.duration_string)}</strong> • <strong>${data.word_count} kata</strong>${data.boost_applied ? " • Isolasi Suara Aktif" : ""}`;
+        resultBannerEl.innerHTML = `✅ Selesai dalam <strong>${elapsedSec}d</strong> • Durasi <strong>${escapeHtml(data.duration_string)}</strong> • <strong>${data.word_count} kata</strong>${data.boost_applied ? " • Isolasi Suara" : ""}${modelTag}`;
         resultBannerEl.classList.remove("hidden");
       }
       transcriptArea.scrollIntoView({ behavior: "smooth", block: "center" });
       showToast(
-        `Transkrip selesai dalam ${elapsedSec}d (${data.duration_string}, ${data.word_count} kata)!`,
+        `Transkrip selesai dalam ${elapsedSec}d (${data.duration_string}, ${data.word_count} kata${data.engine === "gemini" ? " • Gemini AI" : ""})!`,
         "success"
       );
     } catch (err) {
@@ -2944,57 +3206,21 @@ function initWritingStudio() {
     btn.addEventListener("click", () => setWritingSubTab(btn.dataset.wtab));
   });
 
-  // Optional Gemini AI settings (stored only in localStorage)
+  // Sync Writing Studio engine toggle with global Gemini settings
   const useGeminiCheck = $("#writingUseGeminiCheck");
-  const geminiKeyInput = $("#writingGeminiKeyInput");
-  const engineBadge = $("#writingEngineBadge");
-
-  const savedKey = localStorage.getItem("mytool_gemini_key") || "";
-  const savedUse = localStorage.getItem("mytool_use_gemini") === "1";
-  geminiKeyInput.value = savedKey;
-  useGeminiCheck.checked = savedUse && Boolean(savedKey);
-
-  function syncEngineBadge() {
-    const active = useGeminiCheck.checked && geminiKeyInput.value.trim().length >= 16;
-    engineBadge.textContent = active ? "Gemini AI Aktif" : "Built-in Gratis & Instan";
-    engineBadge.className = active ? "badge badge-success" : "badge badge-muted";
-  }
-  syncEngineBadge();
-
-  useGeminiCheck.addEventListener("change", () => {
-    localStorage.setItem("mytool_use_gemini", useGeminiCheck.checked ? "1" : "0");
-    syncEngineBadge();
-  });
-
-  $("#writingSaveKeyBtn").addEventListener("click", () => {
-    const key = geminiKeyInput.value.trim();
-    if (key.length < 16) {
-      showToast("API key Gemini terlihat tidak valid (minimal 16 karakter).", "error");
+  useGeminiCheck?.addEventListener("change", () => {
+    if (useGeminiCheck.checked && !isGeminiAvailable()) {
+      useGeminiCheck.checked = false;
+      openGeminiModal();
+      showToast("Pasang Gemini API Key terlebih dahulu untuk mengaktifkan Gemini AI.", "info");
       return;
     }
-    localStorage.setItem("mytool_gemini_key", key);
-    useGeminiCheck.checked = true;
-    localStorage.setItem("mytool_use_gemini", "1");
-    syncEngineBadge();
-    showToast("Gemini API Key tersimpan aman di browser lokal Anda!", "success");
+    GEMINI_STATE.enabled = Boolean(useGeminiCheck.checked);
+    localStorage.setItem("mytool_use_gemini", GEMINI_STATE.enabled ? "1" : "0");
+    syncAllGeminiControls();
   });
 
-  $("#writingClearKeyBtn").addEventListener("click", () => {
-    geminiKeyInput.value = "";
-    useGeminiCheck.checked = false;
-    localStorage.removeItem("mytool_gemini_key");
-    localStorage.setItem("mytool_use_gemini", "0");
-    syncEngineBadge();
-    showToast("Kembali ke Mesin Built-in Gratis.", "info");
-  });
-
-  function getGeminiPayload() {
-    const key = geminiKeyInput.value.trim();
-    return {
-      use_gemini: Boolean(useGeminiCheck.checked),
-      gemini_api_key: key.length >= 16 ? key : null,
-    };
-  }
+  $("#writingOpenGeminiSettingsBtn")?.addEventListener("click", openGeminiModal);
 
   async function pasteInto(textareaEl) {
     try {
@@ -3078,7 +3304,7 @@ function initWritingStudio() {
 
       sumOutput.value = data.summary || "";
       const st = data.stats || {};
-      const engLabel = data.engine === "gemini" ? "Gemini AI" : "Mesin Built-in";
+      const engLabel = data.engine === "gemini" ? `✨ ${data.model || "Gemini AI"}` : "Mesin Built-in";
       sumOutputMeta.textContent = `${st.summary_sentences || 0} poin/kalimat inti • ${engLabel} • Bahasa: ${(data.language || "id").toUpperCase()}`;
       $("#sumStatSaved").textContent = `-${st.reduction_percent ?? 0}%`;
       $("#sumStatWords").textContent = `${st.original_words ?? 0} → ${st.summary_words ?? 0}`;
@@ -3219,7 +3445,7 @@ function initWritingStudio() {
       }
 
       const st = data.stats || {};
-      const engLabel = data.engine === "gemini" ? "Gemini AI" : "Mesin Built-in";
+      const engLabel = data.engine === "gemini" ? `✨ ${data.model || "Gemini AI"}` : "Mesin Built-in";
       paraOutputMeta.textContent = `${st.change_percent ?? 0}% kata berubah • ${st.paraphrased_words ?? 0} kata • ${engLabel} • Variasi #${(data.variation ?? 0) + 1}`;
       [paraCopyBtn, paraToAiBtn, paraUseAsInputBtn].forEach((b) => (b.disabled = false));
       syncParaViewMode();
@@ -3323,6 +3549,7 @@ function initWritingStudio() {
         body: JSON.stringify({
           text,
           language: $("#aiLangSelect").value,
+          ...getGeminiPayload(),
         }),
       });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
@@ -3335,14 +3562,25 @@ function initWritingStudio() {
       const verdictCard = $("#aiVerdictCard");
       verdictCard.className = `ai-verdict-card level-${lvl}`;
       const icon = lvl === "ai" ? "🔴" : lvl === "mixed" ? "🟡" : "🟢";
+      const modeTag = data.engine === "gemini-hybrid" ? ` • ✨ Hybrid (${data.model || "Gemini"})` : " • Stylometry";
       $("#aiVerdictLabel").textContent = `${icon} ${data.verdict}`;
       $("#aiConfidenceMeta").textContent =
-        `${data.stats?.word_count || 0} kata • ${data.stats?.sentence_count || 0} kalimat • Keyakinan: ${(data.confidence || "sedang").toUpperCase()} • Bahasa: ${(data.language || "id").toUpperCase()}`;
+        `${data.stats?.word_count || 0} kata • ${data.stats?.sentence_count || 0} kalimat • Keyakinan: ${(data.confidence || "sedang").toUpperCase()}${modeTag}`;
       $("#aiPercentBig").textContent = `${aiPct}%`;
       $("#aiMeterAiFill").style.width = `${aiPct}%`;
       $("#aiMeterHumanFill").style.width = `${humPct}%`;
       $("#aiLegendAi").textContent = `🤖 Indikasi AI: ${aiPct}%`;
       $("#aiLegendHuman").textContent = `🧑 Tulisan Manusia: ${humPct}%`;
+
+      const noteBox = $("#aiGeminiNoteBox");
+      if (noteBox) {
+        if (data.gemini_note) {
+          noteBox.innerHTML = `<strong>✨ Analisis Editor Gemini (${escapeHtml(data.model || "Gemini")}):</strong> ${escapeHtml(data.gemini_note)}`;
+          noteBox.classList.remove("hidden");
+        } else {
+          noteBox.classList.add("hidden");
+        }
+      }
 
       // Render 5 indicators
       const indGrid = $("#aiIndicatorsGrid");
@@ -3435,6 +3673,7 @@ function initWritingStudio() {
 /* ==================== BOOTSTRAP ==================== */
 document.addEventListener("DOMContentLoaded", () => {
   initNavigation();
+  initGeminiSettings();
   checkServerHealth();
   initPdfMerge();
   initPdfCompress();

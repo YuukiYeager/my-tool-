@@ -15,6 +15,7 @@ from pathlib import Path
 
 import speech_recognition as sr
 
+from app.services.gemini_service import gemini_transcribe_audio, resolve_gemini_key
 from app.services.media_service import get_ffmpeg_path
 from app.services.pdf_service import clean_arabic_text
 
@@ -477,8 +478,10 @@ def transcribe_audio_file(
     boost_audio: bool = True,
     timestamp_offset: int = 0,
     include_timestamps: bool = True,
+    use_gemini: bool = False,
+    gemini_api_key: str | None = None,
 ) -> dict:
-    """Clean background noise quickly, isolate human speech, and transcribe every sentence in parallel."""
+    """Clean background noise quickly, isolate human speech, and transcribe via Gemini 3.5 Transcribe or parallel STT."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 50 * 1024 * 1024:
@@ -504,6 +507,63 @@ def transcribe_audio_file(
 
         if total_duration <= 0.1:
             raise ValueError("Durasi audio terlalu pendek atau tidak terbaca.")
+
+        # If audio is truly silent after denoising, return immediately without hitting any network API
+        if not speech_spans:
+            return {
+                "language": lang,
+                "duration_seconds": round(total_duration, 1),
+                "duration_string": _format_ts(int(total_duration)),
+                "boost_applied": noise_cleaned,
+                "engine": "gemini" if (use_gemini and resolve_gemini_key(gemini_api_key)) else "builtin",
+                "model": "gemini-3.5-transcribe" if (use_gemini and resolve_gemini_key(gemini_api_key)) else "google-stt",
+                "word_count": 0,
+                "segment_count": 0,
+                "segments": [],
+                "full_text": "",
+            }
+
+        # High-accuracy Gemini 3.5 Transcribe path (handles fast/quiet speech, mixed languages & technical terms!)
+        if use_gemini and resolve_gemini_key(gemini_api_key):
+            # Pack clean speech WAV into compact 32k mono MP3 (~240 KB/min) so even 30-min audio uploads fast!
+            send_path = wav_path
+            ffmpeg_exe = get_ffmpeg_path()
+            if ffmpeg_exe and wav_path.stat().st_size > 1_500_000:
+                compact_mp3 = tmp_dir / "clean_for_gemini.mp3"
+                pack_cmd = [
+                    ffmpeg_exe, "-y", "-nostdin", "-threads", "0",
+                    "-i", str(wav_path),
+                    "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "32k", "-compression_level", "7",
+                    str(compact_mp3),
+                ]
+                if _run_ffmpeg(pack_cmd, compact_mp3, min_bytes=128, timeout=45):
+                    send_path = compact_mp3
+
+            g_text, g_model = gemini_transcribe_audio(send_path, language=lang, api_key=gemini_api_key)
+            if g_text is not None:
+                cleaned_text = clean_arabic_text(g_text) if (g_text and lang.startswith("ar")) else g_text
+                cleaned_text = cleaned_text.strip()
+                start_ts = _format_ts(int(timestamp_offset))
+                end_ts = _format_ts(int(timestamp_offset + total_duration))
+                segments = (
+                    [{"start_sec": int(timestamp_offset), "start": start_ts, "end": end_ts, "text": cleaned_text}]
+                    if cleaned_text
+                    else []
+                )
+                full_text = f"[{start_ts}] {cleaned_text}" if (cleaned_text and include_timestamps) else cleaned_text
+                words = len(full_text.split()) if full_text.strip() else 0
+                return {
+                    "language": lang,
+                    "duration_seconds": round(total_duration, 1),
+                    "duration_string": _format_ts(int(total_duration)),
+                    "boost_applied": noise_cleaned,
+                    "engine": "gemini",
+                    "model": g_model or "gemini-3.5-transcribe",
+                    "word_count": words,
+                    "segment_count": len(segments),
+                    "segments": segments,
+                    "full_text": full_text,
+                }
 
         jobs: list[tuple[int, float, float, bytes]] = []
         for idx, (seg_start, seg_end) in enumerate(speech_spans[:MAX_SPEECH_CHUNKS]):
@@ -567,6 +627,8 @@ def transcribe_audio_file(
             "duration_seconds": round(total_duration, 1),
             "duration_string": _format_ts(int(total_duration)),
             "boost_applied": noise_cleaned,
+            "engine": "builtin",
+            "model": "google-stt",
             "word_count": words,
             "segment_count": len(segments),
             "segments": segments,

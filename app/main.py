@@ -13,6 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.services.gemini_service import (
+    gemini_ocr_image,
+    has_server_gemini_key,
+    test_gemini_connection,
+)
 from app.services.image_service import compress_image, generate_qr_code
 from app.services.media_service import (
     download_media,
@@ -110,12 +115,12 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyTool — Student Utility Hub",
-        "version": "1.4.0",
+        "version": "1.5.0",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": has_deno(),
         "js_runtimes": js_runtimes,
         "server_cookies_configured": has_server_cookies(),
-        "gemini_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+        "gemini_configured": has_server_gemini_key(),
     }
 
 
@@ -403,6 +408,8 @@ async def api_transcribe_audio(
     boost_audio: bool = Form(True),
     timestamp_offset: int = Form(0),
     include_timestamps: bool = Form(True),
+    use_gemini: bool = Form(False),
+    gemini_api_key: str | None = Form(None),
 ) -> dict:
     content = await file.read()
     try:
@@ -415,6 +422,8 @@ async def api_transcribe_audio(
             boost_audio,
             timestamp_offset,
             include_timestamps,
+            use_gemini,
+            gemini_api_key,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -453,6 +462,11 @@ async def api_audio_compress(
     )
 
 
+class GeminiTestRequest(BaseModel):
+    api_key: str | None = Field(default=None, max_length=200)
+    tier: str = Field(default="fast")
+
+
 class SummarizeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=200000)
     length: str = Field(default="medium")
@@ -460,6 +474,7 @@ class SummarizeRequest(BaseModel):
     language: str = Field(default="auto")
     use_gemini: bool = Field(default=False)
     gemini_api_key: str | None = Field(default=None, max_length=200)
+    gemini_tier: str = Field(default="fast")
 
 
 class ParaphraseRequest(BaseModel):
@@ -470,11 +485,53 @@ class ParaphraseRequest(BaseModel):
     variation: int = Field(default=0, ge=0, le=999)
     use_gemini: bool = Field(default=False)
     gemini_api_key: str | None = Field(default=None, max_length=200)
+    gemini_tier: str = Field(default="fast")
 
 
 class AiCheckRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=200000)
     language: str = Field(default="auto")
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None, max_length=200)
+    gemini_tier: str = Field(default="fast")
+
+
+@app.post("/api/gemini/test")
+def api_gemini_test(req: GeminiTestRequest) -> dict:
+    try:
+        return test_gemini_connection(api_key=req.api_key, tier=req.tier)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/ocr/gemini")
+async def api_ocr_gemini(
+    file: UploadFile = File(...),
+    language: str = Form("auto"),
+    gemini_api_key: str | None = Form(None),
+    gemini_tier: str = Form("fast"),
+) -> dict:
+    content = await file.read()
+    mime = file.content_type or "image/png"
+    try:
+        text, model = await run_in_threadpool(
+            gemini_ocr_image,
+            content,
+            mime,
+            language,
+            gemini_api_key,
+            gemini_tier,
+        )
+        if text and "ara" in language:
+            text = clean_arabic_text(text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "text": text,
+        "engine": "gemini",
+        "model": model,
+        "word_count": len(text.split()) if text.strip() else 0,
+    }
 
 
 @app.post("/api/writing/summarize")
@@ -487,6 +544,7 @@ def api_writing_summarize(req: SummarizeRequest) -> dict:
             language=req.language,
             use_gemini=req.use_gemini,
             gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -503,6 +561,7 @@ def api_writing_paraphrase(req: ParaphraseRequest) -> dict:
             variation=req.variation,
             use_gemini=req.use_gemini,
             gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -511,6 +570,12 @@ def api_writing_paraphrase(req: ParaphraseRequest) -> dict:
 @app.post("/api/writing/ai-check")
 def api_writing_ai_check(req: AiCheckRequest) -> dict:
     try:
-        return detect_ai_text(text=req.text, language=req.language)
+        return detect_ai_text(
+            text=req.text,
+            language=req.language,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -119,6 +119,10 @@
             <span aria-hidden="true">🔍</span>
             <input id="globalSearch" type="search" placeholder="Cari alat (PDF, YouTube, IPK, Sitasi)..." />
           </div>
+          <button id="geminiGlobalBtn" type="button" class="gemini-pill-btn" title="Pengaturan & Tes Koneksi Gemini AI">
+            <span class="gemini-dot"></span>
+            <span id="geminiGlobalBtnLabel">Gemini AI</span>
+          </button>
           <button id="themeToggle" class="icon-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">☀️</button>
         </div>
       </header>
@@ -462,6 +466,10 @@
             </div>
 
             <div class="ocr-toggles" style="margin-top: 12px; gap: 6px;">
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrUseGeminiCheck" type="checkbox" />
+                <span>🧠 <strong>Gemini Vision OCR</strong> (super akurat untuk papan tulis, tulisan tangan, Arab, tabel &amp; rumus)</span>
+              </label>
               <label class="rec-check" style="margin-left: 0;">
                 <input id="ocrFilterNoiseCheck" type="checkbox" checked />
                 <span>🧹 Hanya pindai kata asli (otomatis buang noise logo, ilustrasi &amp; garis)</span>
@@ -809,6 +817,10 @@
                 <label class="rec-check">
                   <input id="recTimestampCheck" type="checkbox" checked />
                   <span>Timestamp otomatis</span>
+                </label>
+                <label class="rec-check" style="margin-left: 0;">
+                  <input id="recUseGeminiCheck" type="checkbox" />
+                  <span>✨ Transkrip Gemini AI</span>
                 </label>
               </div>
 
@@ -1166,27 +1178,21 @@
             </div>
           </div>
 
-          <!-- Optional Gemini AI Engine Bar (works 100% free & offline by default!) -->
-          <details id="writingGeminiDetails" class="cookie-box writing-engine-box">
-            <summary class="small" style="cursor: pointer; font-weight: 600;">
-              ⚡ Mesin Pemroses: <span id="writingEngineBadge" class="badge badge-muted">Built-in Gratis &amp; Instan</span>
-              <span class="muted tiny" style="font-weight: 400; margin-left: 6px;">(Opsional: klik untuk aktifkan mode Gemini AI)</span>
-            </summary>
-            <div class="writing-gemini-body">
+          <!-- Gemini AI Status Strip (synced with global Gemini Settings modal) -->
+          <div class="cookie-box writing-engine-box writing-engine-strip">
+            <div class="inline-btns" style="flex-wrap: wrap; gap: 8px;">
+              <span class="small" style="font-weight: 600;">⚡ Mesin Pemroses:</span>
+              <span id="writingEngineBadge" class="badge badge-muted">Built-in Gratis &amp; Instan</span>
+              <span id="writingEngineTierHint" class="muted tiny"></span>
+            </div>
+            <div class="inline-btns" style="flex-wrap: wrap; gap: 8px;">
               <label class="rec-check" style="margin-left: 0;">
                 <input id="writingUseGeminiCheck" type="checkbox" />
-                <span>Gunakan <strong>Gemini AI</strong> untuk ringkasan &amp; parafrase lebih mendalam (opsional)</span>
+                <span>Pakai Gemini AI</span>
               </label>
-              <div class="writing-gemini-row">
-                <input id="writingGeminiKeyInput" type="password" class="input" placeholder="Opsional: Tempel Gemini API Key (dari aistudio.google.com) — tersimpan hanya di browser Anda" autocomplete="off" />
-                <button id="writingSaveKeyBtn" type="button" class="btn btn-secondary btn-sm">💾 Simpan</button>
-                <button id="writingClearKeyBtn" type="button" class="btn btn-ghost btn-sm">Hapus</button>
-              </div>
-              <p class="muted tiny" style="margin: 0;">
-                💡 Biarkan kosong untuk memakai <strong>Mesin NLP Bawaan</strong> yang 100% gratis, cepat, privat, dan tidak memerlukan API key sama sekali.
-              </p>
+              <button id="writingOpenGeminiSettingsBtn" type="button" class="mini-btn">⚙️ Atur / Tes Gemini</button>
             </div>
-          </details>
+          </div>
 
           <!-- TAB 1: SUMMARIZE -->
           <div id="wtab-summarize" class="writing-subpanel active">
@@ -1223,6 +1229,7 @@
                       <option value="bullets" selected>Poin Bullet (•)</option>
                       <option value="paragraph">Paragraf Ringkas</option>
                       <option value="key_takeaways">Inti Utama + Poin</option>
+                      <option value="study_qa">🎓 Catatan Ujian + Q&amp;A (Gemini)</option>
                     </select>
                   </div>
                   <div class="form-group" style="margin-top: 0;">
@@ -1419,6 +1426,8 @@
                     </div>
                   </div>
 
+                  <div id="aiGeminiNoteBox" class="ai-gemini-note hidden"></div>
+
                   <div id="aiIndicatorsGrid" class="ai-indicators-grid"></div>
 
                   <div id="aiMatchedPhrasesWrap" class="hidden" style="margin-top: 14px;">
@@ -1454,6 +1463,55 @@
           </div>
         </section>
       </main>
+    </div>
+  </div>
+
+  <!-- Global Gemini AI Settings Modal -->
+  <div id="geminiModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="geminiModalTitle">
+    <div class="modal-card">
+      <div class="section-head" style="margin-bottom: 12px;">
+        <div>
+          <h3 id="geminiModalTitle" style="margin-bottom: 2px;">✨ Pengaturan Integrasi Gemini AI</h3>
+          <p class="muted tiny">Hubungkan 1x untuk mengoptimalkan Ringkas, Parafrase, Cek AI Hybrid, Transkrip Kuliah, &amp; OCR Vision.</p>
+        </div>
+        <button id="geminiModalCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+
+      <div id="geminiServerStatusBox" class="info-note" style="margin-top: 0; margin-bottom: 14px;">
+        Memeriksa status koneksi Gemini AI...
+      </div>
+
+      <label class="rec-check" style="margin-left: 0; margin-bottom: 14px;">
+        <input id="geminiGlobalEnabledCheck" type="checkbox" />
+        <span><strong>Aktifkan Optimasi Gemini AI</strong> di seluruh fitur MyTool (otomatis fallback ke mode bawaan bila offline)</span>
+      </label>
+
+      <div class="form-group" style="margin-top: 0;">
+        <label class="field-label" for="geminiGlobalTierSelect">Mode Model Gemini</label>
+        <select id="geminiGlobalTierSelect" class="input">
+          <option value="fast" selected>⚡ Cepat &amp; Stabil (gemini-3.5-flash-lite — Rekomendasi Free Tier)</option>
+          <option value="balanced">✨ Seimbang (gemini-4-hydrogen + auto failover)</option>
+          <option value="pro">🧠 Cerdas / Pro (gemini-4-neon / carbon — aktif penuh saat kredit API / billing aktif)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="field-label" for="geminiGlobalKeyInput">Gemini API Key Browser (Opsional jika server sudah punya .env)</label>
+        <input id="geminiGlobalKeyInput" type="password" class="input" placeholder="Opsional: tempel key AQ... atau AIza... (tersimpan hanya di browser ini)" autocomplete="off" />
+        <p class="muted tiny" style="margin-top: 6px;">
+          🔒 Untuk versi lokal PC, key di file <code>.env</code> sudah aktif otomatis. Untuk versi online (Vercel/Render), pasang <code>GEMINI_API_KEY</code> di Environment Variables atau tempel di kotak ini.
+        </p>
+      </div>
+
+      <div id="geminiTestResultBox" class="result-banner hidden" style="margin-top: 12px;"></div>
+
+      <div class="action-bar" style="justify-content: space-between; flex-wrap: wrap;">
+        <button id="geminiGlobalClearBtn" type="button" class="btn btn-ghost btn-sm">Hapus Key Browser</button>
+        <div class="inline-btns">
+          <button id="geminiGlobalTestBtn" type="button" class="btn btn-secondary">🧪 Tes Koneksi</button>
+          <button id="geminiGlobalSaveBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan</button>
+        </div>
+      </div>
     </div>
   </div>
 
