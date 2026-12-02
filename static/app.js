@@ -461,6 +461,17 @@ function initMediaDownloader() {
   const itemWrap = $("#mediaItemWrap");
   const itemSelect = $("#mediaItemSelect");
   const itemCountEl = $("#mediaItemCount");
+  const errorBox = $("#mediaErrorBox");
+
+  function showMediaError(msg) {
+    errorBox.textContent = `❌ ${msg}`;
+    errorBox.classList.remove("hidden");
+  }
+
+  function clearMediaError() {
+    errorBox.textContent = "";
+    errorBox.classList.add("hidden");
+  }
 
   let inspectedUrl = "";
   let inspectedItems = [];
@@ -519,6 +530,7 @@ function initMediaDownloader() {
     inspectBtn.disabled = true;
     inspectBtn.textContent = "Memeriksa...";
     previewCard.classList.add("hidden");
+    clearMediaError();
     try {
       const res = await fetch("/api/media/inspect", {
         method: "POST",
@@ -563,9 +575,10 @@ function initMediaDownloader() {
       previewCard.classList.remove("hidden");
       showToast(`Info ${data.platform} berhasil dimuat!`, "success");
     } catch (err) {
-      if (err.message.toLowerCase().includes("cookie")) {
+      if (err.message.toLowerCase().includes("cookie") || err.message.toLowerCase().includes("login")) {
         $("#mediaCookieDetails").open = true;
       }
+      showMediaError(err.message);
       showToast(err.message, "error");
     } finally {
       inspectBtn.disabled = false;
@@ -583,6 +596,7 @@ function initMediaDownloader() {
     if (!url) return;
     downloadBtn.disabled = true;
     downloadBtn.textContent = "⏳ Mengunduh & memproses...";
+    clearMediaError();
     try {
       const payload = {
         url,
@@ -607,6 +621,7 @@ function initMediaDownloader() {
       triggerDownload(blob, filename);
       showToast("Download selesai!", "success");
     } catch (err) {
+      showMediaError(err.message);
       showToast(err.message, "error");
     } finally {
       downloadBtn.disabled = false;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -188,6 +189,26 @@ def _build_base_ydl_opts(
     return opts
 
 
+def _is_cookie_read_error(exc: Exception) -> bool:
+    """Return True if yt-dlp failed to read/decrypt the user's browser cookie store."""
+    low = str(exc).lower()
+    return any(
+        k in low
+        for k in (
+            "could not copy",
+            "permission denied",
+            "dpapi",
+            "failed to decrypt",
+            "app-bound",
+            "could not find chrome",
+            "could not find edge",
+            "could not find firefox",
+            "cookie database",
+            "keyring",
+        )
+    )
+
+
 def _build_attempt_strategies(
     url: str,
     cookies_browser: str | None,
@@ -197,76 +218,129 @@ def _build_attempt_strategies(
 
     For YouTube, stale/PO-token-missing cookies often trigger
     'Video unavailable. This content isn't available.' even on public videos.
-    So we automatically fall back to cookieless + alternate YouTube clients!
+    So we automatically try cookieless first, then with cookies, then working
+    alternate clients ('android_vr', 'mweb').
     """
-    has_cookie = bool((cookie_file and cookie_file.exists()) or (cookies_browser and cookies_browser.strip().lower() in ALLOWED_COOKIE_BROWSERS))
+    has_cookie = bool(
+        (cookie_file and cookie_file.exists())
+        or (cookies_browser and cookies_browser.strip().lower() in ALLOWED_COOKIE_BROWSERS)
+    )
 
     if _is_youtube_url(url):
         if has_cookie:
             return [
-                (False, None),                  # Public YouTube works best without cookies
-                (True, None),                   # Retry with cookies (e.g. age-restricted / members)
-                (False, ["tv", "web_safari"]),  # Alternate cookieless clients
+                (False, None),                  # Public YouTube works best without cookies (up to 4K via Deno)
+                (True, None),                   # Retry with cookies (e.g. age-restricted / members / bot check)
+                (False, ["android_vr", "mweb"]),  # Proven cookieless fallback clients
             ]
         return [
             (False, None),
-            (False, ["tv", "web_safari"]),
+            (False, ["android_vr", "mweb"]),
         ]
 
     if has_cookie:
-        if is_story_url(url):
-            return [(True, None)]
-        # Non-story URL with leftover cookie: try with cookie, then without
-        return [(True, None), (False, None)]
+        # User explicitly supplied cookies for IG/FB/TikTok/Story — use them directly
+        # so any browser-cookie decryption error is surfaced honestly instead of masked!
+        return [(True, None)]
 
     return [(False, None)]
 
 
 def _friendly_error(exc: Exception, url: str) -> str:
-    """Translate common yt-dlp errors into helpful Indonesian guidance."""
-    raw = str(exc)
+    """Translate common yt-dlp errors into helpful Indonesian guidance + concise raw detail."""
+    raw = str(exc).strip()
+    # Strip verbose yt-dlp hint boilerplate while keeping the real cause
+    short_raw = raw.split("Use --cookies-from-browser")[0].strip()
+    if len(short_raw) > 220:
+        short_raw = short_raw[:220] + "..."
     low = raw.lower()
 
-    if any(k in low for k in ("could not copy chrome cookie", "permission denied", "dpapi", "failed to decrypt")):
+    if _is_cookie_read_error(exc):
         return (
-            "Gagal membaca cookie browser karena browser sedang terbuka atau terkunci Windows. "
-            "Solusi: tutup browser sebentar, coba pilih Firefox, atau unggah file cookies.txt "
-            "(bisa diekspor dengan ekstensi 'Get cookies.txt LOCALLY')."
+            "Gagal membaca cookie langsung dari browser Windows (Chrome/Edge terbaru mengunci cookie dengan enkripsi App-Bound/DPAPI). "
+            "Solusi paling ampuh: ekspor cookie memakai ekstensi 'Get cookies.txt LOCALLY' (atau 'Cookie-Editor' JSON) "
+            "lalu unggah lewat tombol 'Pilih cookies.txt' di atas — atau pakai browser Firefox. "
+            f"(Detail: {short_raw})"
         )
     if any(
         k in low
         for k in (
             "login required",
             "sign in to confirm",
-            "cookies",
             "not logged in",
             "authentication",
             "only available to logged-in",
             "registered users",
-            "story",
-            "private",
+            "age-restricted",
+            "confirm your age",
         )
     ):
         if is_story_url(url) or "instagram" in low or "facebook" in low:
             return (
-                "Konten Story / privat ini memerlukan akun yang sudah login. "
-                "Buka bagian 'Opsi Story & Video Privat (Cookie)' di bawah, lalu pilih browser Anda "
-                "(Chrome/Edge/Firefox) atau unggah file cookies.txt."
+                "Konten Instagram/Facebook ini memerlukan sesi login yang aktif. "
+                "Unggah file cookies.txt (diekspor saat Anda sudah login di instagram.com / facebook.com menggunakan ekstensi 'Get cookies.txt LOCALLY' atau 'Cookie-Editor'). "
+                f"(Detail: {short_raw})"
             )
         return (
-            "Video ini memerlukan verifikasi login / batasan usia. "
-            "Coba aktifkan 'Opsi Story & Video Privat (Cookie)' di bawah (pilih browser atau unggah cookies.txt)."
+            "Platform meminta verifikasi login / batasan usia / cek bot untuk video ini. "
+            "Unggah file cookies.txt dari browser tempat Anda login (ekstensi 'Get cookies.txt LOCALLY' atau 'Cookie-Editor'). "
+            f"(Detail: {short_raw})"
         )
-    return f"Gagal memproses media: {raw}"
+    return f"Gagal memproses media: {short_raw}"
+
+
+def normalize_cookies_to_netscape(raw_text: str) -> str:
+    """Accept either Netscape cookies.txt or JSON cookies (e.g. Cookie-Editor) and return Netscape format."""
+    stripped = raw_text.lstrip("\ufeff").strip()
+    if not stripped:
+        return ""
+
+    # Support JSON array exported by Cookie-Editor / EditThisCookie
+    if stripped.startswith("[") or stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, dict) and "cookies" in parsed:
+                parsed = parsed["cookies"]
+            if isinstance(parsed, list):
+                lines = ["# Netscape HTTP Cookie File", "# Converted automatically by MyTool"]
+                for item in parsed:
+                    if not isinstance(item, dict):
+                        continue
+                    domain = str(item.get("domain") or "").strip()
+                    name = str(item.get("name") or "").strip()
+                    value = str(item.get("value") or "")
+                    if not domain or not name:
+                        continue
+                    include_sub = "TRUE" if domain.startswith(".") else "FALSE"
+                    path = str(item.get("path") or "/")
+                    secure = "TRUE" if item.get("secure") else "FALSE"
+                    exp_raw = item.get("expirationDate", item.get("expiry", 0))
+                    try:
+                        expiry = int(float(exp_raw or 0))
+                    except (TypeError, ValueError):
+                        expiry = 0
+                    lines.append(f"{domain}\t{include_sub}\t{path}\t{secure}\t{expiry}\t{name}\t{value}")
+                if len(lines) > 2:
+                    return "\n".join(lines) + "\n"
+        except json.JSONDecodeError:
+            pass
+
+    # Ensure standard Netscape header exists if user pasted raw TSV cookie lines
+    if not stripped.startswith("# Netscape") and not stripped.startswith("# HTTP Cookie"):
+        return "# Netscape HTTP Cookie File\n" + stripped + "\n"
+    return stripped + "\n"
 
 
 def _write_temp_cookie_file(cookies_txt: str | None) -> tuple[Path | None, Path | None]:
-    """Write uploaded cookies.txt text into a temporary directory if provided."""
+    """Write uploaded cookies.txt (or JSON cookies) into a temporary directory if provided."""
     if not cookies_txt or not cookies_txt.strip():
+        return None, None
+    normalized = normalize_cookies_to_netscape(cookies_txt)
+    if not normalized:
         return None, None
     tmp_dir = Path(tempfile.mkdtemp(prefix="mytool_cookie_"))
     cookie_path = tmp_dir / "cookies.txt"
-    cookie_path.write_text(cookies_txt, encoding="utf-8")
+    cookie_path.write_text(normalized, encoding="utf-8")
     return tmp_dir, cookie_path
 
 
@@ -281,7 +355,8 @@ def inspect_media(
     strategies = _build_attempt_strategies(valid_url, cookies_browser, cookie_file)
 
     info = None
-    last_exc: Exception | None = None
+    first_exc: Exception | None = None
+    cookie_exc: Exception | None = None
     try:
         for use_cookies, yt_clients in strategies:
             opts = _build_base_ydl_opts(
@@ -298,10 +373,15 @@ def inspect_media(
                 if info:
                     break
             except Exception as exc:
-                last_exc = exc
+                if _is_cookie_read_error(exc):
+                    cookie_exc = exc
+                elif first_exc is None:
+                    first_exc = exc
                 continue
-        if not info and last_exc is not None:
-            raise ValueError(_friendly_error(last_exc, valid_url)) from last_exc
+        if not info:
+            chosen_exc = cookie_exc or first_exc
+            if chosen_exc is not None:
+                raise ValueError(_friendly_error(chosen_exc, valid_url)) from chosen_exc
     finally:
         if cookie_dir:
             shutil.rmtree(cookie_dir, ignore_errors=True)
@@ -458,7 +538,8 @@ def download_media(
         return ydl_opts
 
     title = "media"
-    last_exc: Exception | None = None
+    first_exc: Exception | None = None
+    cookie_exc: Exception | None = None
     succeeded = False
 
     try:
@@ -483,11 +564,16 @@ def download_media(
                 succeeded = True
                 break
             except Exception as exc:
-                last_exc = exc
+                if _is_cookie_read_error(exc):
+                    cookie_exc = exc
+                elif first_exc is None:
+                    first_exc = exc
                 continue
-        if not succeeded and last_exc is not None:
-            shutil.rmtree(temp_dir, ignore_errors=True)
-            raise ValueError(_friendly_error(last_exc, valid_url)) from last_exc
+        if not succeeded:
+            chosen_exc = cookie_exc or first_exc
+            if chosen_exc is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise ValueError(_friendly_error(chosen_exc, valid_url)) from chosen_exc
     finally:
         if cookie_file and cookie_file.exists():
             try:

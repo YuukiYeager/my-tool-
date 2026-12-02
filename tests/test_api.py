@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 
 from app.main import app
-from app.services.media_service import detect_platform, is_story_url
+from app.services.media_service import detect_platform, is_story_url, normalize_cookies_to_netscape
 
 
 def _request(method: str, url: str, **kwargs) -> httpx.Response:
@@ -167,3 +167,10 @@ def test_qr_generate() -> None:
 def test_media_inspect_rejects_invalid_url() -> None:
     res = _request("POST", "/api/media/inspect", json={"url": "not-a-valid-url"})
     assert res.status_code == 400
+
+
+def test_normalize_json_cookies_to_netscape() -> None:
+    sample_json = '[{"domain": ".instagram.com", "path": "/", "secure": true, "expirationDate": 1900000000, "name": "sessionid", "value": "abc123"}]'
+    netscape = normalize_cookies_to_netscape(sample_json)
+    assert netscape.startswith("# Netscape HTTP Cookie File")
+    assert ".instagram.com\tTRUE\t/\tTRUE\t1900000000\tsessionid\tabc123" in netscape
