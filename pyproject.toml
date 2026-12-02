@@ -1,0 +1,21 @@
+[project]
+name = "my-tool"
+version = "1.0.0"
+description = "MyTool — All-in-One Student Utility Hub (PDF Merge/Compress/Split, Video Downloader YT/IG/TikTok, Image Tools, Citation Generator, GPA Calculator, Pomodoro, QR Code)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "python-multipart>=0.0.12",
+    "pypdf>=5.1.0",
+    "pillow>=11.0.0",
+    "yt-dlp>=2025.1.0",
+    "qrcode[pil]>=8.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.28.0",
+]

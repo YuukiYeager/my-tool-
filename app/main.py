@@ -1,0 +1,234 @@
+"""MyTool — All-in-One Student Utility Hub FastAPI application."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.services.image_service import compress_image, generate_qr_code
+from app.services.media_service import download_media, has_ffmpeg, inspect_media
+from app.services.pdf_service import compress_pdf, images_to_pdf, merge_pdfs, split_pdf
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = BASE_DIR / "static"
+
+app = FastAPI(
+    title="MyTool — Student Utility Hub",
+    description="All-in-one utility web app for students: PDF tools, Video Downloader (YT/IG/TikTok), Image Compressor, Citation Generator, GPA Calculator, Pomodoro, and QR Code.",
+    version="1.0.0",
+)
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+class MediaInspectRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+
+
+class MediaDownloadRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+    mode: str = Field(default="video_best")
+
+
+class QrGenerateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    box_size: int = Field(default=10, ge=4, le=20)
+    fill_color: str = Field(default="#111827")
+    back_color: str = Field(default="#FFFFFF")
+
+
+def _content_disposition(filename: str) -> str:
+    ascii_fallback = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in filename)
+    encoded = quote(filename)
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    index_file = STATIC_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="Frontend belum tersedia.")
+    return FileResponse(index_file)
+
+
+@app.get("/api/health")
+async def health() -> dict:
+    return {
+        "status": "ok",
+        "app": "MyTool — Student Utility Hub",
+        "version": "1.0.0",
+        "ffmpeg_available": has_ffmpeg(),
+    }
+
+
+@app.post("/api/pdf/merge")
+async def api_pdf_merge(files: list[UploadFile] = File(...)) -> Response:
+    payload: list[tuple[str, bytes]] = []
+    for f in files:
+        content = await f.read()
+        payload.append((f.filename or "file.pdf", content))
+    try:
+        merged = merge_pdfs(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(
+        content=merged,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition("merged-mytool.pdf"),
+            "X-Result-Size": str(len(merged)),
+        },
+    )
+
+
+@app.post("/api/pdf/compress")
+async def api_pdf_compress(
+    file: UploadFile = File(...),
+    level: str = Form("medium"),
+) -> Response:
+    content = await file.read()
+    try:
+        compressed, stats = compress_pdf(content, level=level)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=compressed,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-compressed.pdf"),
+            "X-Original-Size": str(stats["original_size"]),
+            "X-Compressed-Size": str(stats["compressed_size"]),
+            "X-Saved-Percent": str(stats["saved_percent"]),
+            "X-Page-Count": str(stats["page_count"]),
+        },
+    )
+
+
+@app.post("/api/pdf/split")
+async def api_pdf_split(
+    file: UploadFile = File(...),
+    pages: str = Form(...),
+) -> Response:
+    content = await file.read()
+    try:
+        result, extracted_count = split_pdf(content, page_ranges=pages)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-pages.pdf"),
+            "X-Extracted-Pages": str(extracted_count),
+        },
+    )
+
+
+@app.post("/api/pdf/from-images")
+async def api_images_to_pdf(
+    files: list[UploadFile] = File(...),
+    page_size: str = Form("a4"),
+) -> Response:
+    payload: list[tuple[str, bytes]] = []
+    for f in files:
+        content = await f.read()
+        payload.append((f.filename or "image.jpg", content))
+    try:
+        pdf_data = images_to_pdf(payload, page_size=page_size)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(
+        content=pdf_data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition("images-to-pdf-mytool.pdf"),
+            "X-Result-Size": str(len(pdf_data)),
+        },
+    )
+
+
+@app.post("/api/media/inspect")
+async def api_media_inspect(req: MediaInspectRequest) -> dict:
+    try:
+        return inspect_media(req.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/media/download")
+async def api_media_download(req: MediaDownloadRequest, background_tasks: BackgroundTasks) -> FileResponse:
+    try:
+        temp_dir, file_path, safe_name = download_media(req.url, mode=req.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    background_tasks.add_task(shutil.rmtree, temp_dir, True)
+    return FileResponse(
+        path=file_path,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": _content_disposition(safe_name)},
+    )
+
+
+@app.post("/api/image/compress")
+async def api_image_compress(
+    file: UploadFile = File(...),
+    output_format: str = Form("webp"),
+    quality: int = Form(75),
+    max_width: int = Form(0),
+) -> Response:
+    content = await file.read()
+    try:
+        result, stats = compress_image(
+            content,
+            output_format=output_format,
+            quality=quality,
+            max_width=max_width if max_width > 0 else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "image").stem
+    return Response(
+        content=result,
+        media_type=stats["mime_type"],
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-optimized{stats['extension']}"),
+            "X-Original-Size": str(stats["original_size"]),
+            "X-Compressed-Size": str(stats["compressed_size"]),
+            "X-Saved-Percent": str(stats["saved_percent"]),
+            "X-Dimensions": f"{stats['original_dimensions']} -> {stats['new_dimensions']}",
+        },
+    )
+
+
+@app.post("/api/qr/generate")
+async def api_qr_generate(req: QrGenerateRequest) -> Response:
+    try:
+        png_bytes = generate_qr_code(
+            text=req.text,
+            box_size=req.box_size,
+            fill_color=req.fill_color,
+            back_color=req.back_color,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Content-Disposition": _content_disposition("qrcode-mytool.png")},
+    )

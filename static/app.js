@@ -1,0 +1,1074 @@
+/* MyTool — Student Utility Hub Frontend Logic */
+
+const TOOL_TITLES = {
+  dashboard: "Beranda",
+  "pdf-merge": "Gabung PDF",
+  "pdf-compress": "Kompres PDF",
+  "pdf-split": "Pisah PDF & Foto ke PDF",
+  "media-downloader": "Download Video (YT / IG / TikTok)",
+  "image-tools": "Kompres & Konversi Gambar",
+  "qr-generator": "QR Code Generator",
+  citation: "Sitasi & Daftar Pustaka",
+  gpa: "Kalkulator IPS & IPK",
+  pomodoro: "Pomodoro & Tugas Kuliah",
+  "text-tools": "Penghitung Kata & Teks",
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / 1024 ** idx).toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`;
+}
+
+function showToast(message, type = "info") {
+  const container = $("#toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function filenameFromDisposition(header, fallback) {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      /* fallback */
+    }
+  }
+  const match = header.match(/filename="?([^"]+)"?/i);
+  return match ? match[1] : fallback;
+}
+
+async function parseErrorResponse(res) {
+  try {
+    const data = await res.json();
+    return data.detail || `Error ${res.status}`;
+  } catch {
+    return `Terjadi kesalahan (HTTP ${res.status})`;
+  }
+}
+
+/* ==================== NAVIGATION & THEME ==================== */
+function switchTool(toolId) {
+  if (!TOOL_TITLES[toolId]) return;
+  $$(".tool-panel").forEach((p) => p.classList.remove("active"));
+  $$(".nav-item").forEach((n) => n.classList.remove("active"));
+
+  const panel = $(`#panel-${toolId}`);
+  if (panel) panel.classList.add("active");
+  const nav = $(`.nav-item[data-tool="${toolId}"]`);
+  if (nav) nav.classList.add("active");
+
+  $("#pageTitle").textContent = TOOL_TITLES[toolId];
+  closeMobileSidebar();
+}
+
+function openMobileSidebar() {
+  $("#sidebar").classList.add("open");
+  $("#sidebarOverlay").classList.add("open");
+}
+
+function closeMobileSidebar() {
+  $("#sidebar").classList.remove("open");
+  $("#sidebarOverlay").classList.remove("open");
+}
+
+function initNavigation() {
+  $$(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => switchTool(btn.dataset.tool));
+  });
+  $$("[data-jump]").forEach((el) => {
+    el.addEventListener("click", () => switchTool(el.dataset.jump));
+  });
+
+  $("#openSidebarBtn").addEventListener("click", openMobileSidebar);
+  $("#closeSidebarBtn").addEventListener("click", closeMobileSidebar);
+  $("#sidebarOverlay").addEventListener("click", closeMobileSidebar);
+
+  // Global search filters dashboard cards and jumps to dashboard
+  $("#globalSearch").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    if (q) switchTool("dashboard");
+    let visible = 0;
+    $$("#dashboardGrid .tool-card").forEach((card) => {
+      const hay = `${card.textContent} ${card.dataset.keywords || ""}`.toLowerCase();
+      const match = !q || hay.includes(q);
+      card.style.display = match ? "" : "none";
+      if (match) visible++;
+    });
+    $("#toolCountLabel").textContent = `${visible} alat ditemukan`;
+  });
+
+  // Theme toggle
+  const savedTheme = localStorage.getItem("mytool_theme") || "dark";
+  document.documentElement.setAttribute("data-theme", savedTheme);
+  $("#themeToggle").textContent = savedTheme === "dark" ? "☀️" : "🌙";
+
+  $("#themeToggle").addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme");
+    const next = current === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("mytool_theme", next);
+    $("#themeToggle").textContent = next === "dark" ? "☀️" : "🌙";
+  });
+}
+
+async function checkServerHealth() {
+  const badge = $("#serverStatusBadge");
+  try {
+    const res = await fetch("/api/health");
+    const data = await res.json();
+    badge.classList.add("online");
+    badge.querySelector("span:last-child").textContent = data.ffmpeg_available
+      ? "Server Online • FFmpeg Siap"
+      : "Server Online • Mode Standar";
+
+    if (!data.ffmpeg_available) {
+      const note = $("#mediaFfmpegNote");
+      note.classList.remove("hidden");
+      note.innerHTML =
+        "💡 <strong>Info:</strong> <code>ffmpeg</code> belum terpasang di komputer Anda. Downloader tetap berjalan dengan format MP4/M4A langsung. Pasang FFmpeg bila ingin kualitas 1080p+ atau konversi MP3.";
+    }
+  } catch {
+    badge.querySelector("span:last-child").textContent = "Server tidak terhubung";
+  }
+}
+
+/* ==================== DROPZONE HELPER ==================== */
+function bindDropzone(zoneEl, inputEl, onFiles) {
+  zoneEl.addEventListener("click", () => inputEl.click());
+  zoneEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      inputEl.click();
+    }
+  });
+  inputEl.addEventListener("change", () => {
+    if (inputEl.files?.length) onFiles(Array.from(inputEl.files));
+    inputEl.value = "";
+  });
+  ["dragenter", "dragover"].forEach((ev) =>
+    zoneEl.addEventListener(ev, (e) => {
+      e.preventDefault();
+      zoneEl.classList.add("dragover");
+    })
+  );
+  ["dragleave", "drop"].forEach((ev) =>
+    zoneEl.addEventListener(ev, (e) => {
+      e.preventDefault();
+      zoneEl.classList.remove("dragover");
+    })
+  );
+  zoneEl.addEventListener("drop", (e) => {
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length) onFiles(files);
+  });
+}
+
+/* ==================== 1. PDF MERGE ==================== */
+function initPdfMerge() {
+  let mergeFiles = [];
+  const listEl = $("#mergeFileList");
+  const clearBtn = $("#mergeClearBtn");
+  const submitBtn = $("#mergeSubmitBtn");
+
+  function render() {
+    listEl.innerHTML = "";
+    mergeFiles.forEach((file, idx) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      row.innerHTML = `
+        <div class="file-info">
+          <div class="file-name">${idx + 1}. ${escapeHtml(file.name)}</div>
+          <div class="file-size">${formatBytes(file.size)}</div>
+        </div>
+        <div class="file-actions">
+          <button class="mini-btn" data-act="up" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button class="mini-btn" data-act="down" ${idx === mergeFiles.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="mini-btn danger" data-act="del">✕</button>
+        </div>
+      `;
+      row.querySelector('[data-act="up"]').onclick = () => {
+        [mergeFiles[idx - 1], mergeFiles[idx]] = [mergeFiles[idx], mergeFiles[idx - 1]];
+        render();
+      };
+      row.querySelector('[data-act="down"]').onclick = () => {
+        [mergeFiles[idx + 1], mergeFiles[idx]] = [mergeFiles[idx], mergeFiles[idx + 1]];
+        render();
+      };
+      row.querySelector('[data-act="del"]').onclick = () => {
+        mergeFiles.splice(idx, 1);
+        render();
+      };
+      listEl.appendChild(row);
+    });
+    clearBtn.disabled = mergeFiles.length === 0;
+    submitBtn.disabled = mergeFiles.length < 2;
+  }
+
+  bindDropzone($("#mergeDropzone"), $("#mergeFileInput"), (files) => {
+    const pdfs = files.filter((f) => f.name.toLowerCase().endsWith(".pdf") || f.type === "application/pdf");
+    if (pdfs.length !== files.length) showToast("Hanya file PDF yang diterima.", "error");
+    mergeFiles.push(...pdfs);
+    render();
+  });
+
+  clearBtn.addEventListener("click", () => {
+    mergeFiles = [];
+    render();
+  });
+
+  submitBtn.addEventListener("click", async () => {
+    const fd = new FormData();
+    mergeFiles.forEach((f) => fd.append("files", f));
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Menggabungkan...";
+    try {
+      const res = await fetch("/api/pdf/merge", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      triggerDownload(blob, "merged-mytool.pdf");
+      showToast(`Berhasil menggabungkan ${mergeFiles.length} PDF!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      submitBtn.textContent = "Gabungkan & Unduh PDF";
+      submitBtn.disabled = mergeFiles.length < 2;
+    }
+  });
+}
+
+/* ==================== 2. PDF COMPRESS ==================== */
+function initPdfCompress() {
+  let selectedFile = null;
+  let level = "medium";
+  const submitBtn = $("#compressSubmitBtn");
+  const labelEl = $("#compressFileLabel");
+  const resultBox = $("#compressResultBox");
+
+  $$("#compressLevelGroup .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$("#compressLevelGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      level = btn.dataset.level;
+    });
+  });
+
+  bindDropzone($("#compressDropzone"), $("#compressFileInput"), (files) => {
+    const file = files[0];
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      showToast("Pilih file PDF yang valid.", "error");
+      return;
+    }
+    selectedFile = file;
+    labelEl.textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
+    submitBtn.disabled = false;
+    resultBox.classList.add("hidden");
+  });
+
+  submitBtn.addEventListener("click", async () => {
+    if (!selectedFile) return;
+    const fd = new FormData();
+    fd.append("file", selectedFile);
+    fd.append("level", level);
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Mengompresi PDF...";
+    try {
+      const res = await fetch("/api/pdf/compress", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const origSize = Number(res.headers.get("X-Original-Size") || selectedFile.size);
+      const compSize = Number(res.headers.get("X-Compressed-Size") || 0);
+      const savedPct = res.headers.get("X-Saved-Percent") || "0";
+      const pages = res.headers.get("X-Page-Count") || "?";
+      const filename = filenameFromDisposition(
+        res.headers.get("Content-Disposition"),
+        "compressed.pdf"
+      );
+      const blob = await res.blob();
+      triggerDownload(blob, filename);
+
+      resultBox.innerHTML = `✅ Selesai (${pages} halaman): <strong>${formatBytes(origSize)}</strong> → <strong>${formatBytes(compSize || blob.size)}</strong> (Hemat <strong>${savedPct}%</strong>)`;
+      resultBox.classList.remove("hidden");
+      showToast("PDF berhasil dikompresi & diunduh!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      submitBtn.textContent = "Kompres & Unduh PDF";
+      submitBtn.disabled = !selectedFile;
+    }
+  });
+}
+
+/* ==================== 3. PDF SPLIT & IMAGES TO PDF ==================== */
+function initPdfSplitAndImg2Pdf() {
+  // Split PDF
+  let splitFile = null;
+  const splitBtn = $("#splitSubmitBtn");
+  bindDropzone($("#splitDropzone"), $("#splitFileInput"), (files) => {
+    const file = files[0];
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      showToast("Pilih file PDF.", "error");
+      return;
+    }
+    splitFile = file;
+    $("#splitFileLabel").textContent = `📄 ${file.name} (${formatBytes(file.size)})`;
+    splitBtn.disabled = false;
+  });
+
+  splitBtn.addEventListener("click", async () => {
+    const pages = $("#splitPagesInput").value.trim();
+    if (!splitFile || !pages) {
+      showToast("Masukkan rentang halaman, misal: 1-3, 5", "error");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("file", splitFile);
+    fd.append("pages", pages);
+    splitBtn.disabled = true;
+    splitBtn.textContent = "Memproses...";
+    try {
+      const res = await fetch("/api/pdf/split", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "extracted.pdf");
+      triggerDownload(blob, name);
+      showToast("Halaman PDF berhasil diekstrak!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      splitBtn.textContent = "Ekstrak & Unduh PDF";
+      splitBtn.disabled = !splitFile;
+    }
+  });
+
+  // Images to PDF
+  let imgFiles = [];
+  const listEl = $("#img2pdfFileList");
+  const clearBtn = $("#img2pdfClearBtn");
+  const submitBtn = $("#img2pdfSubmitBtn");
+
+  function renderImgs() {
+    listEl.innerHTML = "";
+    imgFiles.forEach((file, idx) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      row.innerHTML = `
+        <div class="file-info">
+          <div class="file-name">${idx + 1}. ${escapeHtml(file.name)}</div>
+          <div class="file-size">${formatBytes(file.size)}</div>
+        </div>
+        <div class="file-actions">
+          <button class="mini-btn" data-act="up" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button class="mini-btn" data-act="down" ${idx === imgFiles.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="mini-btn danger" data-act="del">✕</button>
+        </div>
+      `;
+      row.querySelector('[data-act="up"]').onclick = () => {
+        [imgFiles[idx - 1], imgFiles[idx]] = [imgFiles[idx], imgFiles[idx - 1]];
+        renderImgs();
+      };
+      row.querySelector('[data-act="down"]').onclick = () => {
+        [imgFiles[idx + 1], imgFiles[idx]] = [imgFiles[idx], imgFiles[idx + 1]];
+        renderImgs();
+      };
+      row.querySelector('[data-act="del"]').onclick = () => {
+        imgFiles.splice(idx, 1);
+        renderImgs();
+      };
+      listEl.appendChild(row);
+    });
+    clearBtn.disabled = imgFiles.length === 0;
+    submitBtn.disabled = imgFiles.length === 0;
+  }
+
+  bindDropzone($("#img2pdfDropzone"), $("#img2pdfFileInput"), (files) => {
+    const imgs = files.filter((f) => f.type.startsWith("image/"));
+    if (imgs.length !== files.length) showToast("Beberapa file bukan gambar dan dilewati.", "error");
+    imgFiles.push(...imgs);
+    renderImgs();
+  });
+
+  clearBtn.addEventListener("click", () => {
+    imgFiles = [];
+    renderImgs();
+  });
+
+  submitBtn.addEventListener("click", async () => {
+    const fd = new FormData();
+    imgFiles.forEach((f) => fd.append("files", f));
+    fd.append("page_size", $("#img2pdfSizeSelect").value);
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Membuat PDF...";
+    try {
+      const res = await fetch("/api/pdf/from-images", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      triggerDownload(blob, "images-to-pdf-mytool.pdf");
+      showToast(`Berhasil mengubah ${imgFiles.length} gambar menjadi PDF!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      submitBtn.textContent = "Buat & Unduh PDF";
+      submitBtn.disabled = imgFiles.length === 0;
+    }
+  });
+}
+
+/* ==================== 4. MEDIA DOWNLOADER ==================== */
+function initMediaDownloader() {
+  const urlInput = $("#mediaUrlInput");
+  const inspectBtn = $("#mediaInspectBtn");
+  const previewCard = $("#mediaPreviewCard");
+  const modeSelect = $("#mediaModeSelect");
+  const downloadBtn = $("#mediaDownloadBtn");
+  let inspectedUrl = "";
+
+  async function inspect() {
+    const url = urlInput.value.trim();
+    if (!url) {
+      showToast("Masukkan URL video YouTube, Instagram, atau TikTok terlebih dahulu.", "error");
+      return;
+    }
+    inspectBtn.disabled = true;
+    inspectBtn.textContent = "Memeriksa...";
+    previewCard.classList.add("hidden");
+    try {
+      const res = await fetch("/api/media/inspect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      inspectedUrl = url;
+
+      $("#mediaPlatformBadge").textContent = data.platform;
+      $("#mediaDurationBadge").textContent = data.duration_string || "--:--";
+      $("#mediaTitle").textContent = data.title;
+      $("#mediaUploader").textContent = `Kreator: ${data.uploader}`;
+      const thumb = $("#mediaThumb");
+      if (data.thumbnail) {
+        thumb.src = data.thumbnail;
+        thumb.classList.remove("hidden");
+      } else {
+        thumb.classList.add("hidden");
+      }
+
+      modeSelect.innerHTML = data.modes
+        .map((m) => `<option value="${m.id}">${m.label} — ${m.hint}</option>`)
+        .join("");
+
+      previewCard.classList.remove("hidden");
+      showToast("Info video berhasil dimuat!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      inspectBtn.disabled = false;
+      inspectBtn.textContent = "Cek Video";
+    }
+  }
+
+  inspectBtn.addEventListener("click", inspect);
+  urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") inspect();
+  });
+
+  downloadBtn.addEventListener("click", async () => {
+    const url = inspectedUrl || urlInput.value.trim();
+    if (!url) return;
+    downloadBtn.disabled = true;
+    downloadBtn.textContent = "⏳ Mengunduh dari server...";
+    try {
+      const res = await fetch("/api/media/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, mode: modeSelect.value }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      const filename = filenameFromDisposition(
+        res.headers.get("Content-Disposition"),
+        "video-mytool.mp4"
+      );
+      triggerDownload(blob, filename);
+      showToast("Download selesai!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      downloadBtn.disabled = false;
+      downloadBtn.textContent = "⬇️ Download Sekarang";
+    }
+  });
+}
+
+/* ==================== 5. IMAGE COMPRESSOR ==================== */
+function initImageTools() {
+  let file = null;
+  const submitBtn = $("#imgCompSubmitBtn");
+  const qualityRange = $("#imgQualityRange");
+  const qualityVal = $("#imgQualityVal");
+  const resultBox = $("#imgCompResultBox");
+
+  qualityRange.addEventListener("input", () => {
+    qualityVal.textContent = qualityRange.value;
+  });
+
+  bindDropzone($("#imgCompDropzone"), $("#imgCompFileInput"), (files) => {
+    const f = files[0];
+    if (!f.type.startsWith("image/")) {
+      showToast("Pilih file gambar yang valid.", "error");
+      return;
+    }
+    file = f;
+    $("#imgCompFileLabel").textContent = `🖼️ ${f.name} (${formatBytes(f.size)})`;
+    submitBtn.disabled = false;
+    resultBox.classList.add("hidden");
+  });
+
+  submitBtn.addEventListener("click", async () => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("output_format", $("#imgFormatSelect").value);
+    fd.append("quality", qualityRange.value);
+    fd.append("max_width", $("#imgMaxWidthInput").value || "0");
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Memproses...";
+    try {
+      const res = await fetch("/api/image/compress", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const orig = Number(res.headers.get("X-Original-Size") || file.size);
+      const comp = Number(res.headers.get("X-Compressed-Size") || 0);
+      const saved = res.headers.get("X-Saved-Percent") || "0";
+      const dims = res.headers.get("X-Dimensions") || "";
+      const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "optimized.webp");
+      const blob = await res.blob();
+      triggerDownload(blob, name);
+
+      resultBox.innerHTML = `✅ <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>) • Resolusi: ${dims}`;
+      resultBox.classList.remove("hidden");
+      showToast("Gambar berhasil dikompresi!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      submitBtn.textContent = "Kompres & Unduh Gambar";
+      submitBtn.disabled = !file;
+    }
+  });
+}
+
+/* ==================== 6. QR CODE GENERATOR ==================== */
+function initQrGenerator() {
+  const sizeRange = $("#qrSizeRange");
+  const sizeVal = $("#qrSizeVal");
+  const btn = $("#qrGenerateBtn");
+  const previewWrap = $("#qrPreviewWrap");
+  const downloadLink = $("#qrDownloadLink");
+  let currentUrl = null;
+
+  sizeRange.addEventListener("input", () => {
+    sizeVal.textContent = sizeRange.value;
+  });
+
+  btn.addEventListener("click", async () => {
+    const text = $("#qrTextInput").value.trim();
+    if (!text) {
+      showToast("Masukkan teks atau URL untuk QR Code.", "error");
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Membuat...";
+    try {
+      const res = await fetch("/api/qr/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          box_size: Number(sizeRange.value),
+          fill_color: $("#qrFillColor").value,
+          back_color: $("#qrBackColor").value,
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const blob = await res.blob();
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+      currentUrl = URL.createObjectURL(blob);
+
+      previewWrap.innerHTML = `<img src="${currentUrl}" alt="Generated QR Code" />`;
+      downloadLink.href = currentUrl;
+      downloadLink.classList.remove("hidden");
+      showToast("QR Code siap digunakan!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Buat QR Code";
+    }
+  });
+}
+
+/* ==================== 7. CITATION GENERATOR ==================== */
+function initCitationGenerator() {
+  const fields = ["citeStyle", "citeType", "citeAuthors", "citeYear", "citePublisher", "citeTitle", "citeVolIssue", "citeUrl"];
+  let savedCites = JSON.parse(localStorage.getItem("mytool_citations") || "[]");
+
+  function parseAuthors(raw) {
+    return raw
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((full) => {
+        const parts = full.split(/\s+/);
+        if (parts.length === 1) return { first: "", last: parts[0], full };
+        const last = parts[parts.length - 1];
+        const firsts = parts.slice(0, -1);
+        const initials = firsts.map((p) => `${p[0].toUpperCase()}.`).join(" ");
+        return { first: firsts.join(" "), last, initials, full };
+      });
+  }
+
+  function buildCitation() {
+    const style = $("#citeStyle").value;
+    const type = $("#citeType").value;
+    const authors = parseAuthors($("#citeAuthors").value);
+    const year = $("#citeYear").value.trim() || "n.d.";
+    const pub = $("#citePublisher").value.trim();
+    const title = $("#citeTitle").value.trim();
+    const vol = $("#citeVolIssue").value.trim();
+    const url = $("#citeUrl").value.trim();
+
+    if (!title && authors.length === 0) {
+      $("#citeOutput").textContent = "Isi formulir di sebelah kiri untuk melihat hasil sitasi otomatis.";
+      $("#inTextOutput").textContent = "-";
+      return null;
+    }
+
+    let bib = "";
+    let inText = "";
+
+    if (style === "apa") {
+      const aStr = authors.length
+        ? authors
+            .map((a) => (a.initials ? `${a.last}, ${a.initials}` : a.last))
+            .join(", & ")
+        : "Anonim";
+      inText =
+        authors.length === 0
+          ? `(Anonim, ${year})`
+          : authors.length === 1
+          ? `(${authors[0].last}, ${year})`
+          : authors.length === 2
+          ? `(${authors[0].last} & ${authors[1].last}, ${year})`
+          : `(${authors[0].last} et al., ${year})`;
+
+      bib = `${aStr} (${year}). ${title || "Judul"}.`;
+      if (pub) bib += type === "journal" ? ` ${pub}${vol ? `, ${vol}` : ""}.` : ` ${pub}.`;
+      if (url) bib += ` ${url}`;
+    } else if (style === "ieee") {
+      const aStr = authors.length
+        ? authors.map((a) => (a.initials ? `${a.initials} ${a.last}` : a.last)).join(", ")
+        : "Anonim";
+      inText = "[1]";
+      bib =
+        type === "book"
+          ? `${aStr}, ${title || "Judul"}. ${pub ? pub + ", " : ""}${year}.${url ? " " + url : ""}`
+          : `${aStr}, "${title || "Judul"}," ${pub ? pub + ", " : ""}${vol ? vol + ", " : ""}${year}.${url ? " [Online]. Available: " + url : ""}`;
+    } else if (style === "mla") {
+      const aStr = authors.length
+        ? authors
+            .map((a, i) => (i === 0 && a.first ? `${a.last}, ${a.first}` : a.full))
+            .join(", and ")
+        : "Anonim";
+      inText = authors.length ? `(${authors[0].last})` : `("${title || "Judul"}")`;
+      bib = `${aStr}. "${title || "Judul"}." ${pub ? pub + ", " : ""}${vol ? vol + ", " : ""}${year}.${url ? " " + url + "." : ""}`;
+    } else {
+      // Chicago
+      const aStr = authors.length
+        ? authors
+            .map((a, i) => (i === 0 && a.first ? `${a.last}, ${a.first}` : a.full))
+            .join(", and ")
+        : "Anonim";
+      inText = authors.length ? `(${authors[0].last} ${year})` : `(${year})`;
+      bib = `${aStr}. ${year}. "${title || "Judul"}." ${pub ? pub + " " : ""}${vol ? vol : ""}.${url ? " " + url + "." : ""}`;
+    }
+
+    bib = bib.replace(/\s+/g, " ").trim();
+    $("#citeOutput").textContent = bib;
+    $("#inTextOutput").textContent = inText;
+    return { bib, inText };
+  }
+
+  function renderSaved() {
+    $("#savedCiteCount").textContent = savedCites.length;
+    const list = $("#savedCitesList");
+    list.innerHTML = "";
+    if (savedCites.length === 0) {
+      list.innerHTML = `<div class="muted small">Belum ada sitasi tersimpan.</div>`;
+      return;
+    }
+    savedCites.forEach((item, idx) => {
+      const el = document.createElement("div");
+      el.className = "saved-item";
+      el.innerHTML = `<span>${escapeHtml(item)}</span><button class="mini-btn danger">✕</button>`;
+      el.querySelector("button").onclick = () => {
+        savedCites.splice(idx, 1);
+        localStorage.setItem("mytool_citations", JSON.stringify(savedCites));
+        renderSaved();
+      };
+      list.appendChild(el);
+    });
+  }
+
+  fields.forEach((id) => $(`#${id}`).addEventListener("input", buildCitation));
+
+  $("#copyCiteBtn").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#citeOutput").textContent);
+    showToast("Sitasi disalin ke clipboard!", "success");
+  });
+  $("#copyInTextBtn").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#inTextOutput").textContent);
+    showToast("Kutipan in-text disalin!", "success");
+  });
+  $("#citeSaveBtn").addEventListener("click", () => {
+    const res = buildCitation();
+    if (!res) {
+      showToast("Lengkapi minimal judul atau penulis terlebih dahulu.", "error");
+      return;
+    }
+    savedCites.unshift(res.bib);
+    localStorage.setItem("mytool_citations", JSON.stringify(savedCites));
+    renderSaved();
+    showToast("Ditambahkan ke Daftar Pustaka!", "success");
+  });
+  $("#copyAllCitesBtn").addEventListener("click", () => {
+    if (!savedCites.length) return;
+    navigator.clipboard.writeText(savedCites.join("\n\n"));
+    showToast(`${savedCites.length} daftar pustaka disalin!`, "success");
+  });
+  $("#clearCitesBtn").addEventListener("click", () => {
+    savedCites = [];
+    localStorage.setItem("mytool_citations", "[]");
+    renderSaved();
+  });
+
+  renderSaved();
+}
+
+/* ==================== 8. GPA / IPK CALCULATOR ==================== */
+const GRADE_POINTS = {
+  A: 4.0,
+  "A-": 3.75,
+  "B+": 3.5,
+  B: 3.0,
+  "B-": 2.75,
+  "C+": 2.5,
+  C: 2.0,
+  D: 1.0,
+  E: 0.0,
+};
+
+function initGpaCalculator() {
+  const defaultCourses = [
+    { name: "Algoritma & Pemrograman", sks: 3, grade: "A" },
+    { name: "Basis Data", sks: 3, grade: "A-" },
+    { name: "Matematika Diskrit", sks: 3, grade: "B+" },
+  ];
+  let courses = JSON.parse(localStorage.getItem("mytool_gpa_courses") || "null") || defaultCourses;
+  const rowsEl = $("#courseRows");
+
+  function compute() {
+    localStorage.setItem("mytool_gpa_courses", JSON.stringify(courses));
+    let totalSks = 0;
+    let totalBobot = 0;
+    courses.forEach((c) => {
+      const sks = Math.max(0, Number(c.sks) || 0);
+      totalSks += sks;
+      totalBobot += sks * (GRADE_POINTS[c.grade] ?? 0);
+    });
+
+    const ips = totalSks > 0 ? totalBobot / totalSks : 0;
+    const prevIpk = Math.max(0, Math.min(4, Number($("#prevIpkInput").value) || 0));
+    const prevSks = Math.max(0, Number($("#prevSksInput").value) || 0);
+
+    const cumSks = prevSks + totalSks;
+    const ipk = cumSks > 0 ? (prevIpk * prevSks + totalBobot) / cumSks : 0;
+
+    $("#ipsValue").textContent = ips.toFixed(2);
+    $("#sksSemesterValue").textContent = totalSks;
+    $("#ipkValue").textContent = ipk.toFixed(2);
+  }
+
+  function render() {
+    rowsEl.innerHTML = "";
+    courses.forEach((course, idx) => {
+      const row = document.createElement("div");
+      row.className = "course-row";
+      const opts = Object.keys(GRADE_POINTS)
+        .map((g) => `<option value="${g}" ${course.grade === g ? "selected" : ""}>${g} (${GRADE_POINTS[g]})</option>`)
+        .join("");
+
+      row.innerHTML = `
+        <input type="text" class="input" value="${escapeHtml(course.name)}" placeholder="Nama Mata Kuliah" />
+        <input type="number" class="input" min="1" max="12" value="${course.sks}" />
+        <select class="input">${opts}</select>
+        <button class="mini-btn danger" title="Hapus">✕</button>
+      `;
+
+      const [nameInput, sksInput, gradeSelect, delBtn] = row.children;
+      nameInput.oninput = () => { courses[idx].name = nameInput.value; compute(); };
+      sksInput.oninput = () => { courses[idx].sks = Number(sksInput.value); compute(); };
+      gradeSelect.onchange = () => { courses[idx].grade = gradeSelect.value; compute(); };
+      delBtn.onclick = () => { courses.splice(idx, 1); render(); };
+      rowsEl.appendChild(row);
+    });
+    compute();
+  }
+
+  $("#addCourseBtn").addEventListener("click", () => {
+    courses.push({ name: "", sks: 3, grade: "A" });
+    render();
+  });
+  $("#resetGpaBtn").addEventListener("click", () => {
+    courses = JSON.parse(JSON.stringify(defaultCourses));
+    $("#prevIpkInput").value = "";
+    $("#prevSksInput").value = "";
+    render();
+  });
+  $("#prevIpkInput").addEventListener("input", compute);
+  $("#prevSksInput").addEventListener("input", compute);
+
+  render();
+}
+
+/* ==================== 9. POMODORO & TASKS ==================== */
+function playChime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.25);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.6);
+  } catch {
+    /* ignore audio errors */
+  }
+}
+
+function initPomodoroAndTasks() {
+  let durationSec = 25 * 60;
+  let remainingSec = durationSec;
+  let timerId = null;
+  let sessionsDone = Number(localStorage.getItem("mytool_pomo_sessions") || 0);
+
+  const display = $("#pomoDisplay");
+  const startBtn = $("#pomoStartBtn");
+  const sessionsEl = $("#pomoSessionsCount");
+
+  function renderClock() {
+    const m = Math.floor(remainingSec / 60);
+    const s = remainingSec % 60;
+    display.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    sessionsEl.textContent = `Sesi selesai: ${sessionsDone}`;
+  }
+
+  function stopTimer() {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+    startBtn.textContent = "▶ Mulai";
+  }
+
+  $$("[data-pomo-min]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$("[data-pomo-min]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      stopTimer();
+      durationSec = Number(btn.dataset.pomoMin) * 60;
+      remainingSec = durationSec;
+      $("#pomoModeLabel").textContent = btn.dataset.pomoLabel;
+      renderClock();
+    });
+  });
+
+  startBtn.addEventListener("click", () => {
+    if (timerId) {
+      stopTimer();
+      return;
+    }
+    startBtn.textContent = "⏸ Jeda";
+    timerId = setInterval(() => {
+      remainingSec--;
+      if (remainingSec <= 0) {
+        stopTimer();
+        remainingSec = 0;
+        sessionsDone++;
+        localStorage.setItem("mytool_pomo_sessions", String(sessionsDone));
+        playChime();
+        showToast("Waktu sesi selesai! Saatnya istirahat atau lanjut sesi berikutnya.", "success");
+      }
+      renderClock();
+    }, 1000);
+  });
+
+  $("#pomoResetBtn").addEventListener("click", () => {
+    stopTimer();
+    remainingSec = durationSec;
+    renderClock();
+  });
+  renderClock();
+
+  // Tasks
+  let tasks = JSON.parse(localStorage.getItem("mytool_tasks") || "[]");
+  const taskListEl = $("#taskList");
+
+  function renderTasks() {
+    localStorage.setItem("mytool_tasks", JSON.stringify(tasks));
+    taskListEl.innerHTML = "";
+    if (!tasks.length) {
+      taskListEl.innerHTML = `<div class="muted small">Belum ada tugas. Tambahkan tugas kuliah atau deadline Anda di atas!</div>`;
+      return;
+    }
+    tasks.forEach((task, idx) => {
+      const el = document.createElement("div");
+      el.className = `task-item ${task.done ? "done" : ""}`;
+      el.innerHTML = `
+        <label class="task-left">
+          <input type="checkbox" ${task.done ? "checked" : ""} />
+          <div>
+            <div class="task-text">${escapeHtml(task.title)}</div>
+            ${task.due ? `<div class="muted tiny">Deadline: ${escapeHtml(task.due)}</div>` : ""}
+          </div>
+        </label>
+        <button class="mini-btn danger">✕</button>
+      `;
+      el.querySelector("input").onchange = (e) => {
+        tasks[idx].done = e.target.checked;
+        renderTasks();
+      };
+      el.querySelector("button").onclick = () => {
+        tasks.splice(idx, 1);
+        renderTasks();
+      };
+      taskListEl.appendChild(el);
+    });
+  }
+
+  $("#taskForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = $("#taskTitleInput").value.trim();
+    if (!title) return;
+    tasks.unshift({ title, due: $("#taskDueInput").value, done: false });
+    $("#taskTitleInput").value = "";
+    $("#taskDueInput").value = "";
+    renderTasks();
+  });
+  renderTasks();
+}
+
+/* ==================== 10. WORD COUNTER & TEXT CLEANER ==================== */
+function initTextTools() {
+  const area = $("#textToolArea");
+
+  function updateStats() {
+    const text = area.value;
+    const trimmed = text.trim();
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    const chars = text.length;
+    const paras = trimmed ? trimmed.split(/\n\s*\n/).length : 0;
+    const speakMins = words > 0 ? Math.max(1, Math.ceil(words / 130)) : 0;
+
+    $("#statWords").textContent = words.toLocaleString("id-ID");
+    $("#statChars").textContent = chars.toLocaleString("id-ID");
+    $("#statParas").textContent = paras;
+    $("#statSpeak").textContent = `${speakMins} mnt`;
+  }
+
+  area.addEventListener("input", updateStats);
+
+  $$("[data-text-op]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const op = btn.dataset.textOp;
+      const val = area.value;
+      if (op === "clean-spaces") {
+        // Great for cleaning broken line-wraps copied from PDFs
+        area.value = val
+          .replace(/\r\n/g, "\n")
+          .replace(/([^\n])\n([^\n])/g, "$1 $2")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+        showToast("Spasi & baris patah dari PDF dirapikan!", "success");
+      } else if (op === "upper") {
+        area.value = val.toUpperCase();
+      } else if (op === "lower") {
+        area.value = val.toLowerCase();
+      } else if (op === "title") {
+        area.value = val.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+      } else if (op === "sentence") {
+        area.value = val
+          .toLowerCase()
+          .replace(/(^\s*\w|[.!?]\s+\w)/g, (c) => c.toUpperCase());
+      } else if (op === "copy") {
+        navigator.clipboard.writeText(val);
+        showToast("Teks disalin!", "success");
+      } else if (op === "clear") {
+        area.value = "";
+      }
+      updateStats();
+    });
+  });
+
+  updateStats();
+}
+
+/* ==================== BOOTSTRAP ==================== */
+document.addEventListener("DOMContentLoaded", () => {
+  initNavigation();
+  checkServerHealth();
+  initPdfMerge();
+  initPdfCompress();
+  initPdfSplitAndImg2Pdf();
+  initMediaDownloader();
+  initImageTools();
+  initQrGenerator();
+  initCitationGenerator();
+  initGpaCalculator();
+  initPomodoroAndTasks();
+  initTextTools();
+});

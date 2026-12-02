@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyTool — Student Utility Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile overlay -->
+    <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">⚡</div>
+        <div>
+          <div class="brand-name">MyTool</div>
+          <div class="brand-sub">Student Utility Hub</div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Tutup menu">✕</button>
+      </div>
+
+      <nav class="nav-scroll">
+        <div class="nav-group">
+          <div class="nav-label">Utama</div>
+          <button class="nav-item active" data-tool="dashboard">
+            <span class="nav-icon">🏠</span><span>Beranda</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label">Dokumen &amp; PDF</div>
+          <button class="nav-item" data-tool="pdf-merge">
+            <span class="nav-icon">📑</span><span>Gabung PDF</span>
+          </button>
+          <button class="nav-item" data-tool="pdf-compress">
+            <span class="nav-icon">🗜️</span><span>Kompres PDF</span>
+          </button>
+          <button class="nav-item" data-tool="pdf-split">
+            <span class="nav-icon">✂️</span><span>Pisah PDF &amp; Foto ke PDF</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label">Media &amp; Gambar</div>
+          <button class="nav-item" data-tool="media-downloader">
+            <span class="nav-icon">🎬</span><span>Download Video (YT/IG/TT)</span>
+          </button>
+          <button class="nav-item" data-tool="image-tools">
+            <span class="nav-icon">🖼️</span><span>Kompres &amp; Konversi Gambar</span>
+          </button>
+          <button class="nav-item" data-tool="qr-generator">
+            <span class="nav-icon">📱</span><span>QR Code Generator</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-label">Produktivitas Kuliah</div>
+          <button class="nav-item" data-tool="citation">
+            <span class="nav-icon">📚</span><span>Sitasi &amp; Daftar Pustaka</span>
+          </button>
+          <button class="nav-item" data-tool="gpa">
+            <span class="nav-icon">🎓</span><span>Kalkulator IPS &amp; IPK</span>
+          </button>
+          <button class="nav-item" data-tool="pomodoro">
+            <span class="nav-icon">⏱️</span><span>Pomodoro &amp; Tugas</span>
+          </button>
+          <button class="nav-item" data-tool="text-tools">
+            <span class="nav-icon">✍️</span><span>Penghitung Kata &amp; Teks</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="serverStatusBadge" class="status-pill">
+          <span class="dot"></span>
+          <span>Memeriksa server...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Buka menu">☰</button>
+          <h1 id="pageTitle" class="page-title">Beranda</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="search-box">
+            <span aria-hidden="true">🔍</span>
+            <input id="globalSearch" type="search" placeholder="Cari alat (PDF, YouTube, IPK, Sitasi)..." />
+          </div>
+          <button id="themeToggle" class="icon-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">☀️</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- 1. DASHBOARD -->
+        <section id="panel-dashboard" class="tool-panel active">
+          <div class="hero-card">
+            <div class="hero-badge">🎓 All-in-One Toolkit Mahasiswa</div>
+            <h2>Semua alat harian kuliah, dalam satu tempat yang cepat &amp; privat.</h2>
+            <p>Gabung atau perkecil PDF tugas, unduh video referensi dari YouTube/Instagram/TikTok, susun daftar pustaka, hitung IPK, hingga fokus belajar dengan Pomodoro — langsung dari browser lokal Anda.</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-jump="pdf-merge">📑 Gabung PDF</button>
+              <button class="btn btn-secondary" data-jump="pdf-compress">🗜️ Kompres PDF</button>
+              <button class="btn btn-secondary" data-jump="media-downloader">🎬 Download Video</button>
+            </div>
+          </div>
+
+          <div class="section-head">
+            <h3>Pilih Utilitas</h3>
+            <span id="toolCountLabel" class="muted">10 alat siap pakai</span>
+          </div>
+
+          <div id="dashboardGrid" class="tool-grid">
+            <article class="tool-card" data-jump="pdf-merge" data-keywords="pdf merge gabung dokumen tugas makalah">
+              <div class="tool-card-icon accent-blue">📑</div>
+              <h4>Gabung PDF</h4>
+              <p>Satukan beberapa file PDF tugas, bab skripsi, atau slide kuliah sesuai urutan.</p>
+            </article>
+            <article class="tool-card" data-jump="pdf-compress" data-keywords="pdf compress kompres perkecil ukuran mb kb lms">
+              <div class="tool-card-icon accent-purple">🗜️</div>
+              <h4>Kompres PDF</h4>
+              <p>Kecilkan ukuran file PDF agar lolos batas upload LMS, Google Classroom, atau SIAKAD.</p>
+            </article>
+            <article class="tool-card" data-jump="pdf-split" data-keywords="pdf split pisah halaman extract foto gambar jpg png ke pdf">
+              <div class="tool-card-icon accent-cyan">✂️</div>
+              <h4>Pisah PDF &amp; Foto ke PDF</h4>
+              <p>Ambil halaman tertentu dari jurnal/ebook atau ubah foto catatan jadi satu PDF A4.</p>
+            </article>
+            <article class="tool-card" data-jump="media-downloader" data-keywords="video download youtube yt instagram ig tiktok tt reels shorts mp4 mp3 audio">
+              <div class="tool-card-icon accent-rose">🎬</div>
+              <h4>Download Video (YT / IG / TikTok)</h4>
+              <p>Simpan video pembelajaran, Reels, atau audio MP3/M4A untuk dipelajari offline.</p>
+            </article>
+            <article class="tool-card" data-jump="image-tools" data-keywords="gambar image compress kompres konversi jpg png webp foto">
+              <div class="tool-card-icon accent-amber">🖼️</div>
+              <h4>Kompres &amp; Konversi Gambar</h4>
+              <p>Perkecil ukuran foto dan ubah format ke WebP, JPG, atau PNG tanpa ribet.</p>
+            </article>
+            <article class="tool-card" data-jump="qr-generator" data-keywords="qr code barcode link google form kuesioner skripsi">
+              <div class="tool-card-icon accent-emerald">📱</div>
+              <h4>QR Code Generator</h4>
+              <p>Buat QR Code PNG resolusi tinggi untuk link kuesioner skripsi, form, atau materi.</p>
+            </article>
+            <article class="tool-card" data-jump="citation" data-keywords="sitasi daftar pustaka bibliography apa ieee mla chicago skripsi makalah">
+              <div class="tool-card-icon accent-indigo">📚</div>
+              <h4>Sitasi &amp; Daftar Pustaka</h4>
+              <p>Format otomatis gaya APA 7, IEEE, MLA 9, &amp; Chicago lengkap dengan in-text citation.</p>
+            </article>
+            <article class="tool-card" data-jump="gpa" data-keywords="kalkulator ipk ips nilai sks semester kuliah gpa">
+              <div class="tool-card-icon accent-teal">🎓</div>
+              <h4>Kalkulator IPS &amp; IPK</h4>
+              <p>Hitung IPS semester berjalan dan simulasi kenaikan IPK kumulatif Anda.</p>
+            </article>
+            <article class="tool-card" data-jump="pomodoro" data-keywords="pomodoro timer fokus belajar tugas todo deadline">
+              <div class="tool-card-icon accent-orange">⏱️</div>
+              <h4>Pomodoro &amp; Tugas Kuliah</h4>
+              <p>Timer belajar terstruktur (25/5 menit) + daftar deadline tugas tersimpan otomatis.</p>
+            </article>
+            <article class="tool-card" data-jump="text-tools" data-keywords="kata karakter word counter esai abstrak rapikan teks case">
+              <div class="tool-card-icon accent-pink">✍️</div>
+              <h4>Penghitung Kata &amp; Teks</h4>
+              <p>Cek jumlah kata/karakter abstrak &amp; esai, estimasi durasi presentasi, dan rapikan teks.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- 2. PDF MERGE -->
+        <section id="panel-pdf-merge" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📑 Gabung PDF (PDF Merge)</h2>
+              <p class="muted">Unggah minimal 2 file PDF, atur urutannya, lalu gabungkan jadi 1 file.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="mergeDropzone" class="dropzone" tabindex="0">
+              <input id="mergeFileInput" type="file" accept="application/pdf,.pdf" multiple hidden />
+              <div class="dropzone-icon">📄</div>
+              <div class="dropzone-title">Klik atau seret beberapa file PDF ke sini</div>
+              <div class="dropzone-sub">Bisa tambah file berkali-kali dan ubah urutannya di bawah</div>
+            </div>
+
+            <div id="mergeFileList" class="file-list"></div>
+
+            <div class="action-bar">
+              <button id="mergeClearBtn" class="btn btn-ghost" disabled>Bersihkan Daftar</button>
+              <button id="mergeSubmitBtn" class="btn btn-primary" disabled>Gabungkan &amp; Unduh PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. PDF COMPRESS -->
+        <section id="panel-pdf-compress" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🗜️ Kompres PDF (Perkecil Ukuran)</h2>
+              <p class="muted">Mengoptimalkan gambar tertanam dan stream PDF agar ukuran jauh lebih hemat.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="compressDropzone" class="dropzone" tabindex="0">
+              <input id="compressFileInput" type="file" accept="application/pdf,.pdf" hidden />
+              <div class="dropzone-icon">🗜️</div>
+              <div class="dropzone-title">Klik atau seret 1 file PDF ke sini</div>
+              <div id="compressFileLabel" class="dropzone-sub">Belum ada file dipilih</div>
+            </div>
+
+            <div class="form-group">
+              <label class="field-label">Tingkat Kompresi</label>
+              <div class="segmented" id="compressLevelGroup">
+                <button type="button" class="seg-btn" data-level="light">
+                  <strong>Ringan</strong>
+                  <span>Kualitas tajam, sedikit lebih kecil</span>
+                </button>
+                <button type="button" class="seg-btn active" data-level="medium">
+                  <strong>Seimbang (Rekomendasi)</strong>
+                  <span>Cocok untuk tugas &amp; laporan</span>
+                </button>
+                <button type="button" class="seg-btn" data-level="extreme">
+                  <strong>Maksimal</strong>
+                  <span>Ukuran terkecil untuk batas LMS ketat</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="compressResultBox" class="result-banner hidden"></div>
+
+            <div class="action-bar">
+              <button id="compressSubmitBtn" class="btn btn-primary" disabled>Kompres &amp; Unduh PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. PDF SPLIT & IMAGES TO PDF -->
+        <section id="panel-pdf-split" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>✂️ Pisah PDF &amp; Foto ke PDF</h2>
+              <p class="muted">Ambil halaman tertentu dari PDF atau gabungkan foto catatan menjadi satu dokumen PDF.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <!-- Split PDF -->
+            <div class="card">
+              <h3>✂️ Ambil / Pisah Halaman PDF</h3>
+              <p class="muted small">Contoh: ambil halaman 1-3 untuk abstrak atau halaman tertentu saja.</p>
+
+              <div id="splitDropzone" class="dropzone compact" tabindex="0">
+                <input id="splitFileInput" type="file" accept="application/pdf,.pdf" hidden />
+                <div class="dropzone-title">Pilih file PDF</div>
+                <div id="splitFileLabel" class="dropzone-sub">Belum ada file dipilih</div>
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="splitPagesInput">Rentang Halaman (1-indexed)</label>
+                <input id="splitPagesInput" type="text" class="input" placeholder="Contoh: 1-3, 5, 8-10" />
+              </div>
+
+              <button id="splitSubmitBtn" class="btn btn-primary full" disabled>Ekstrak &amp; Unduh PDF</button>
+            </div>
+
+            <!-- Images to PDF -->
+            <div class="card">
+              <h3>📸 Foto / Gambar ke PDF</h3>
+              <p class="muted small">Ubah foto catatan tulis tangan atau scan tugas (JPG/PNG/WebP) jadi 1 PDF.</p>
+
+              <div id="img2pdfDropzone" class="dropzone compact" tabindex="0">
+                <input id="img2pdfFileInput" type="file" accept="image/*" multiple hidden />
+                <div class="dropzone-title">Pilih beberapa gambar</div>
+                <div class="dropzone-sub">Mendukung JPG, PNG, WebP</div>
+              </div>
+
+              <div id="img2pdfFileList" class="file-list compact-list"></div>
+
+              <div class="form-group">
+                <label class="field-label" for="img2pdfSizeSelect">Ukuran Halaman</label>
+                <select id="img2pdfSizeSelect" class="input">
+                  <option value="a4">A4 Rapi (Tengah dengan Margin)</option>
+                  <option value="fit">Sesuai Rasio Asli Gambar</option>
+                </select>
+              </div>
+
+              <div class="action-bar">
+                <button id="img2pdfClearBtn" class="btn btn-ghost" disabled>Hapus</button>
+                <button id="img2pdfSubmitBtn" class="btn btn-primary" disabled>Buat &amp; Unduh PDF</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MEDIA DOWNLOADER (YT / IG / TIKTOK) -->
+        <section id="panel-media-downloader" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🎬 Video &amp; Audio Downloader</h2>
+              <p class="muted">Unduh video atau audio dari <strong>YouTube</strong>, <strong>Instagram</strong>, <strong>TikTok</strong>, dan platform lainnya menggunakan <code>yt-dlp</code>.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="platform-pills">
+              <span class="pill">▶ YouTube</span>
+              <span class="pill">📸 Instagram Reels/Post</span>
+              <span class="pill">🎵 TikTok</span>
+              <span class="pill">🎧 Ekstrak Audio</span>
+            </div>
+
+            <div class="url-row">
+              <input id="mediaUrlInput" type="url" class="input" placeholder="Tempel link video YouTube, Instagram, atau TikTok di sini..." />
+              <button id="mediaInspectBtn" class="btn btn-primary">Cek Video</button>
+            </div>
+
+            <div id="mediaFfmpegNote" class="info-note hidden"></div>
+
+            <div id="mediaPreviewCard" class="media-preview hidden">
+              <img id="mediaThumb" class="media-thumb" alt="Thumbnail video" />
+              <div class="media-meta">
+                <div class="media-badges">
+                  <span id="mediaPlatformBadge" class="badge">Platform</span>
+                  <span id="mediaDurationBadge" class="badge badge-muted">00:00</span>
+                </div>
+                <h3 id="mediaTitle">Judul Video</h3>
+                <p id="mediaUploader" class="muted small">Channel</p>
+
+                <div class="form-group">
+                  <label class="field-label" for="mediaModeSelect">Pilih Format &amp; Kualitas</label>
+                  <select id="mediaModeSelect" class="input"></select>
+                </div>
+
+                <button id="mediaDownloadBtn" class="btn btn-primary">⬇️ Download Sekarang</button>
+              </div>
+            </div>
+
+            <div class="muted tiny" style="margin-top: 14px;">
+              Catatan: Gunakan hanya untuk mengunduh materi pembelajaran, arsip pribadi, atau konten yang Anda miliki izinnya. Konten privat mungkin tidak bisa diakses tanpa login.
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. IMAGE COMPRESS & CONVERT -->
+        <section id="panel-image-tools" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🖼️ Kompres &amp; Konversi Gambar</h2>
+              <p class="muted">Perkecil ukuran gambar dan ubah format (WebP / JPG / PNG) sebelum upload ke LMS atau portofolio.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="imgCompDropzone" class="dropzone" tabindex="0">
+              <input id="imgCompFileInput" type="file" accept="image/*" hidden />
+              <div class="dropzone-icon">🖼️</div>
+              <div class="dropzone-title">Klik atau seret 1 gambar ke sini</div>
+              <div id="imgCompFileLabel" class="dropzone-sub">JPG, PNG, WebP, BMP</div>
+            </div>
+
+            <div class="three-col" style="margin-top: 16px;">
+              <div class="form-group">
+                <label class="field-label" for="imgFormatSelect">Format Output</label>
+                <select id="imgFormatSelect" class="input">
+                  <option value="webp">WebP (Paling Hemat)</option>
+                  <option value="jpeg">JPEG / JPG (Universal)</option>
+                  <option value="png">PNG (Lossless / Transparan)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="imgQualityRange">Kualitas: <span id="imgQualityVal">75</span>%</label>
+                <input id="imgQualityRange" type="range" min="15" max="95" value="75" class="range" />
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="imgMaxWidthInput">Lebar Maksimal (px, opsional)</label>
+                <input id="imgMaxWidthInput" type="number" min="0" max="8000" step="100" value="0" class="input" placeholder="0 = ukuran asli" />
+              </div>
+            </div>
+
+            <div id="imgCompResultBox" class="result-banner hidden"></div>
+
+            <div class="action-bar">
+              <button id="imgCompSubmitBtn" class="btn btn-primary" disabled>Kompres &amp; Unduh Gambar</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. QR CODE GENERATOR -->
+        <section id="panel-qr-generator" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📱 QR Code Generator</h2>
+              <p class="muted">Cocok untuk link Google Form kuesioner skripsi, absensi acara kampus, atau portofolio.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="form-group">
+                <label class="field-label" for="qrTextInput">Teks atau Link URL</label>
+                <textarea id="qrTextInput" rows="4" class="input" placeholder="https://forms.gle/kuesioner-skripsi-anda"></textarea>
+              </div>
+
+              <div class="two-col-tight">
+                <div class="form-group">
+                  <label class="field-label" for="qrFillColor">Warna QR</label>
+                  <input id="qrFillColor" type="color" value="#111827" class="color-input" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="qrBackColor">Warna Latar</label>
+                  <input id="qrBackColor" type="color" value="#FFFFFF" class="color-input" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="qrSizeRange">Resolusi / Skala: <span id="qrSizeVal">10</span></label>
+                <input id="qrSizeRange" type="range" min="5" max="18" value="10" class="range" />
+              </div>
+
+              <button id="qrGenerateBtn" class="btn btn-primary full">Buat QR Code</button>
+            </div>
+
+            <div class="card qr-preview-card">
+              <div id="qrPreviewWrap" class="qr-box">
+                <span class="muted">Preview QR Code akan muncul di sini</span>
+              </div>
+              <a id="qrDownloadLink" class="btn btn-secondary hidden" download="qrcode-mytool.png">⬇️ Unduh PNG</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. CITATION GENERATOR -->
+        <section id="panel-citation" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📚 Generator Sitasi &amp; Daftar Pustaka</h2>
+              <p class="muted">Susun sitasi akademik format APA 7th, IEEE, MLA 9th, dan Chicago dengan cepat.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="two-col-tight">
+                <div class="form-group">
+                  <label class="field-label" for="citeStyle">Gaya Sitasi</label>
+                  <select id="citeStyle" class="input">
+                    <option value="apa">APA 7th Edition</option>
+                    <option value="ieee">IEEE</option>
+                    <option value="mla">MLA 9th Edition</option>
+                    <option value="chicago">Chicago</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="citeType">Jenis Sumber</label>
+                  <select id="citeType" class="input">
+                    <option value="journal">Artikel Jurnal</option>
+                    <option value="book">Buku</option>
+                    <option value="website">Website / Artikel Online</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="citeAuthors">Penulis (pisahkan dengan <code>;</code> jika lebih dari 1)</label>
+                <input id="citeAuthors" type="text" class="input" placeholder="Contoh: Budi Santoso; Siti Rahma" />
+              </div>
+
+              <div class="two-col-tight">
+                <div class="form-group">
+                  <label class="field-label" for="citeYear">Tahun Terbit</label>
+                  <input id="citeYear" type="text" class="input" placeholder="2025" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="citePublisher">Nama Jurnal / Penerbit / Situs</label>
+                  <input id="citePublisher" type="text" class="input" placeholder="Jurnal Informatika / Gramedia" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="citeTitle">Judul Artikel / Buku / Halaman</label>
+                <input id="citeTitle" type="text" class="input" placeholder="Implementasi Machine Learning untuk Analisis Sentimen" />
+              </div>
+
+              <div class="two-col-tight">
+                <div class="form-group">
+                  <label class="field-label" for="citeVolIssue">Vol(No) &amp; Halaman (opsional)</label>
+                  <input id="citeVolIssue" type="text" class="input" placeholder="12(2), 45-58" />
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="citeUrl">DOI atau URL (opsional)</label>
+                  <input id="citeUrl" type="text" class="input" placeholder="https://doi.org/10.xxxx/..." />
+                </div>
+              </div>
+
+              <div class="action-bar">
+                <button id="citeSaveBtn" class="btn btn-primary">Simpan ke Daftar Pustaka</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Hasil Sitasi Instan</h3>
+              <div class="cite-box">
+                <div class="cite-label">Daftar Pustaka</div>
+                <div id="citeOutput" class="cite-text">Isi formulir di sebelah kiri untuk melihat hasil sitasi otomatis.</div>
+                <button id="copyCiteBtn" class="btn btn-secondary btn-sm">📋 Salin Sitasi</button>
+              </div>
+
+              <div class="cite-box" style="margin-top: 12px;">
+                <div class="cite-label">Kutipan Dalam Teks (In-Text)</div>
+                <div id="inTextOutput" class="cite-text">-</div>
+                <button id="copyInTextBtn" class="btn btn-ghost btn-sm">📋 Salin In-Text</button>
+              </div>
+
+              <div class="section-head" style="margin-top: 20px;">
+                <h4>Daftar Pustaka Tersimpan (<span id="savedCiteCount">0</span>)</h4>
+                <div class="inline-btns">
+                  <button id="copyAllCitesBtn" class="btn btn-secondary btn-sm">Salin Semua</button>
+                  <button id="clearCitesBtn" class="btn btn-ghost btn-sm">Hapus</button>
+                </div>
+              </div>
+              <div id="savedCitesList" class="saved-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. GPA / IPK CALCULATOR -->
+        <section id="panel-gpa" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🎓 Kalkulator IPS &amp; IPK</h2>
+              <p class="muted">Hitung Indeks Prestasi Semester (IPS) dan proyeksi IPK kumulatif. Data tersimpan otomatis di browser Anda.</p>
+            </div>
+          </div>
+
+          <div class="stats-row">
+            <div class="stat-card">
+              <div class="stat-label">IPS Semester Ini</div>
+              <div id="ipsValue" class="stat-value">0.00</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Total SKS Semester</div>
+              <div id="sksSemesterValue" class="stat-value">0</div>
+            </div>
+            <div class="stat-card highlight">
+              <div class="stat-label">Proyeksi IPK Kumulatif</div>
+              <div id="ipkValue" class="stat-value">0.00</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="two-col-tight" style="margin-bottom: 16px;">
+              <div class="form-group">
+                <label class="field-label" for="prevIpkInput">IPK Sebelumnya (opsional)</label>
+                <input id="prevIpkInput" type="number" step="0.01" min="0" max="4" class="input" placeholder="Contoh: 3.45" />
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="prevSksInput">Total SKS Lulus Sebelumnya (opsional)</label>
+                <input id="prevSksInput" type="number" min="0" max="200" class="input" placeholder="Contoh: 60" />
+              </div>
+            </div>
+
+            <div class="table-head">
+              <span>Mata Kuliah</span>
+              <span>SKS</span>
+              <span>Nilai</span>
+              <span></span>
+            </div>
+            <div id="courseRows" class="course-rows"></div>
+
+            <div class="action-bar">
+              <button id="resetGpaBtn" class="btn btn-ghost">Reset</button>
+              <button id="addCourseBtn" class="btn btn-primary">+ Tambah Mata Kuliah</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. POMODORO & TASKS -->
+        <section id="panel-pomodoro" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>⏱️ Pomodoro Focus Timer &amp; Tugas Kuliah</h2>
+              <p class="muted">Jaga fokus mengerjakan tugas atau skripsi dengan teknik Pomodoro dan checklist deadline.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card pomodoro-card">
+              <div class="pomo-modes">
+                <button class="chip active" data-pomo-min="25" data-pomo-label="Fokus Belajar">Fokus (25m)</button>
+                <button class="chip" data-pomo-min="5" data-pomo-label="Istirahat Singkat">Istirahat (5m)</button>
+                <button class="chip" data-pomo-min="15" data-pomo-label="Istirahat Panjang">Panjang (15m)</button>
+              </div>
+
+              <div class="pomo-clock-wrap">
+                <div id="pomoModeLabel" class="muted small">Fokus Belajar</div>
+                <div id="pomoDisplay" class="pomo-time">25:00</div>
+                <div id="pomoSessionsCount" class="muted tiny">Sesi selesai hari ini: 0</div>
+              </div>
+
+              <div class="pomo-controls">
+                <button id="pomoStartBtn" class="btn btn-primary">▶ Mulai</button>
+                <button id="pomoResetBtn" class="btn btn-secondary">↺ Reset</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>✅ Daftar Tugas &amp; Deadline</h3>
+              <form id="taskForm" class="task-form">
+                <input id="taskTitleInput" type="text" class="input" placeholder="Contoh: Revisi Bab 3 Skripsi..." required />
+                <input id="taskDueInput" type="date" class="input date-input" />
+                <button type="submit" class="btn btn-primary">Tambah</button>
+              </form>
+              <div id="taskList" class="task-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 11. TEXT & WORD COUNTER -->
+        <section id="panel-text-tools" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>✍️ Penghitung Kata &amp; Rapikan Teks</h2>
+              <p class="muted">Cek batas kata abstrak/esai, estimasi durasi presentasi, dan rapikan format teks hasil copy-paste PDF.</p>
+            </div>
+          </div>
+
+          <div class="stats-row four">
+            <div class="stat-card">
+              <div class="stat-label">Kata</div>
+              <div id="statWords" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Karakter</div>
+              <div id="statChars" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Paragraf</div>
+              <div id="statParas" class="stat-value">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Estimasi Presentasi</div>
+              <div id="statSpeak" class="stat-value">0 mnt</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="text-toolbar">
+              <button class="btn btn-secondary btn-sm" data-text-op="clean-spaces">Rapikan Spasi &amp; Enter PDF</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="sentence">Sentence case</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="title">Title Case</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="upper">UPPERCASE</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="lower">lowercase</button>
+              <button class="btn btn-ghost btn-sm" data-text-op="copy">📋 Salin</button>
+              <button class="btn btn-ghost btn-sm" data-text-op="clear">Hapus</button>
+            </div>
+            <textarea id="textToolArea" rows="11" class="input text-area-lg" placeholder="Tempel teks esai, abstrak, atau hasil copy-paste dari PDF di sini..."></textarea>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

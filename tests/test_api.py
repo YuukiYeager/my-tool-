@@ -1,0 +1,154 @@
+"""Automated tests for MyTool Student Utility Hub endpoints."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+
+import httpx
+from PIL import Image, ImageDraw
+from pypdf import PdfReader, PdfWriter
+
+from app.main import app
+
+
+def _request(method: str, url: str, **kwargs) -> httpx.Response:
+    async def _call() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            return await client.request(method, url, **kwargs)
+
+    return asyncio.run(_call())
+
+
+def _make_blank_pdf(num_pages: int = 1) -> bytes:
+    writer = PdfWriter()
+    for _ in range(num_pages):
+        writer.add_blank_page(width=595, height=842)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def _make_sample_image(width: int = 1600, height: int = 1200, fmt: str = "PNG") -> bytes:
+    img = Image.new("RGB", (width, height), color=(45, 70, 140))
+    draw = ImageDraw.Draw(img)
+    for i in range(0, width, 40):
+        draw.line([(i, 0), (width - i, height)], fill=(220, 180, 90), width=4)
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_health_and_homepage() -> None:
+    res = _request("GET", "/api/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert "ffmpeg_available" in body
+
+    home = _request("GET", "/")
+    assert home.status_code == 200
+    assert "MyTool" in home.text
+
+
+def test_pdf_merge() -> None:
+    pdf1 = _make_blank_pdf(2)
+    pdf2 = _make_blank_pdf(3)
+
+    res = _request(
+        "POST",
+        "/api/pdf/merge",
+        files=[
+            ("files", ("part1.pdf", pdf1, "application/pdf")),
+            ("files", ("part2.pdf", pdf2, "application/pdf")),
+        ],
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/pdf"
+    reader = PdfReader(io.BytesIO(res.content))
+    assert len(reader.pages) == 5
+
+
+def test_pdf_merge_requires_two_files() -> None:
+    pdf1 = _make_blank_pdf(1)
+    res = _request(
+        "POST",
+        "/api/pdf/merge",
+        files=[("files", ("only1.pdf", pdf1, "application/pdf"))],
+    )
+    assert res.status_code == 400
+
+
+def test_pdf_split() -> None:
+    pdf = _make_blank_pdf(6)
+    res = _request(
+        "POST",
+        "/api/pdf/split",
+        files={"file": ("doc.pdf", pdf, "application/pdf")},
+        data={"pages": "1-2, 5-6"},
+    )
+    assert res.status_code == 200
+    assert res.headers["x-extracted-pages"] == "4"
+    reader = PdfReader(io.BytesIO(res.content))
+    assert len(reader.pages) == 4
+
+
+def test_images_to_pdf_and_compress_pdf() -> None:
+    img1 = _make_sample_image(1800, 1400, "PNG")
+    img2 = _make_sample_image(1800, 1400, "PNG")
+
+    res_pdf = _request(
+        "POST",
+        "/api/pdf/from-images",
+        files=[
+            ("files", ("note1.png", img1, "image/png")),
+            ("files", ("note2.png", img2, "image/png")),
+        ],
+        data={"page_size": "a4"},
+    )
+    assert res_pdf.status_code == 200
+    pdf_bytes = res_pdf.content
+    assert len(PdfReader(io.BytesIO(pdf_bytes)).pages) == 2
+
+    res_comp = _request(
+        "POST",
+        "/api/pdf/compress",
+        files={"file": ("notes.pdf", pdf_bytes, "application/pdf")},
+        data={"level": "extreme"},
+    )
+    assert res_comp.status_code == 200
+    assert int(res_comp.headers["x-page-count"]) == 2
+    assert len(res_comp.content) <= len(pdf_bytes)
+
+
+def test_image_compress_and_convert() -> None:
+    img_png = _make_sample_image(1600, 1200, "PNG")
+    res = _request(
+        "POST",
+        "/api/image/compress",
+        files={"file": ("photo.png", img_png, "image/png")},
+        data={"output_format": "webp", "quality": "70", "max_width": "800"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "image/webp"
+    with Image.open(io.BytesIO(res.content)) as out:
+        assert out.width == 800
+        assert out.height == 600
+
+
+def test_qr_generate() -> None:
+    res = _request(
+        "POST",
+        "/api/qr/generate",
+        json={"text": "https://github.com/YuukiYeager/my-tool-", "box_size": 8},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "image/png"
+    with Image.open(io.BytesIO(res.content)) as qr_img:
+        assert qr_img.width > 100
+
+
+def test_media_inspect_rejects_invalid_url() -> None:
+    res = _request("POST", "/api/media/inspect", json={"url": "not-a-valid-url"})
+    assert res.status_code == 400
