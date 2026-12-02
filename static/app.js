@@ -10,6 +10,7 @@ const TOOL_TITLES = {
   "media-downloader": "Download Video & Story",
   "photo-downloader": "Download Foto (Sosmed & Web)",
   "image-tools": "Kompres & Konversi Gambar",
+  "image-convert": "Ubah Format Gambar",
   "qr-generator": "QR Code Generator",
   "lecture-recorder": "Rekam & Transkrip Kuliah",
   citation: "Sitasi & Daftar Pustaka",
@@ -2328,6 +2329,221 @@ function initImageTools() {
   });
 }
 
+/* ==================== 5B. IMAGE FORMAT CONVERTER ==================== */
+function initImageConverter() {
+  const FALLBACK_FORMATS = [
+    { key: "png", label: "PNG" },
+    { key: "jpg", label: "JPG" },
+    { key: "webp", label: "WebP" },
+    { key: "bmp", label: "BMP" },
+    { key: "gif", label: "GIF" },
+    { key: "tiff", label: "TIFF" },
+    { key: "ico", label: "ICO" },
+    { key: "pdf", label: "PDF" },
+  ];
+  const FORMAT_NOTES = {
+    png: "PNG: kualitas penuh tanpa kompresi lossy, mendukung transparan.",
+    jpg: "JPG: ukuran kecil & universal, tapi tidak mendukung transparan (diganti warna latar).",
+    webp: "WebP: sangat hemat ukuran, cocok untuk web. Animasi GIF tetap bergerak.",
+    bmp: "BMP: format mentah, ukuran besar. Transparan diganti warna latar.",
+    gif: "GIF: maksimal 256 warna. GIF/WebP animasi tetap bergerak.",
+    tiff: "TIFF: kualitas tinggi untuk cetak/arsip, ukuran cenderung besar.",
+    ico: "ICO: ikon (hingga 256×256 px, otomatis dijadikan persegi & transparan).",
+    pdf: "PDF: tiap gambar jadi 1 file PDF 1 halaman (transparan diganti warna latar).",
+    avif: "AVIF: kompresi modern, jauh lebih kecil dari JPG (belum dibuka di semua aplikasi lama).",
+  };
+  const LOSSY = new Set(["jpg", "webp", "avif"]);
+  const FLATTEN = new Set(["jpg", "bmp", "pdf"]);
+
+  let files = [];
+  let target = "png";
+  let formats = FALLBACK_FORMATS;
+
+  const listEl = $("#imgConvFileList");
+  const labelEl = $("#imgConvFileLabel");
+  const clearBtn = $("#imgConvClearBtn");
+  const submitBtn = $("#imgConvSubmitBtn");
+  const chipsEl = $("#imgConvFormatChips");
+  const noteEl = $("#imgConvFormatNote");
+  const qualityRange = $("#imgConvQualityRange");
+  const qualityVal = $("#imgConvQualityVal");
+  const qualityGroup = $("#imgConvQualityGroup");
+  const bgGroup = $("#imgConvBgGroup");
+  const resultBox = $("#imgConvResultBox");
+  const DEFAULT_LABEL = labelEl.textContent;
+
+  function extOf(name) {
+    const m = /\.([a-z0-9]+)$/i.exec(name || "");
+    return m ? m[1].toUpperCase() : "IMG";
+  }
+
+  function renderChips() {
+    chipsEl.innerHTML = formats
+      .map(
+        (f) =>
+          `<button type="button" class="fmt-chip${f.key === target ? " active" : ""}" role="radio" aria-checked="${
+            f.key === target
+          }" data-fmt="${f.key}">${escapeHtml(f.label)}</button>`
+      )
+      .join("");
+    noteEl.textContent = FORMAT_NOTES[target] || "";
+    qualityGroup.classList.toggle("hidden", !LOSSY.has(target));
+    bgGroup.classList.toggle("hidden", !FLATTEN.has(target));
+  }
+
+  function renderFiles() {
+    const has = files.length > 0;
+    listEl.classList.toggle("hidden", !has);
+    clearBtn.classList.toggle("hidden", !has);
+    submitBtn.disabled = !has;
+    labelEl.textContent = has
+      ? `🖼️ ${files.length} gambar dipilih (${formatBytes(files.reduce((s, f) => s + f.size, 0))})`
+      : DEFAULT_LABEL;
+    submitBtn.textContent = files.length > 1 ? `Konversi ${files.length} Gambar & Unduh ZIP` : "Konversi & Unduh";
+    listEl.innerHTML = files
+      .map(
+        (f, i) => `
+        <div class="file-row">
+          <div class="file-info">
+            <div class="file-name"><span class="conv-file-ext">${escapeHtml(extOf(f.name))}</span>${escapeHtml(f.name)}</div>
+            <div class="file-size">${formatBytes(f.size)}</div>
+          </div>
+          <div class="file-actions">
+            <button type="button" class="mini-btn danger" data-remove="${i}" aria-label="Hapus ${escapeHtml(f.name)}">✕</button>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+
+  function addFiles(newFiles, sourceLabel = "") {
+    const images = newFiles.filter((f) => f.type.startsWith("image/") || /\.(heic|heif|tiff?|ico|avif|bmp)$/i.test(f.name));
+    if (images.length !== newFiles.length) showToast("Sebagian file dilewati karena bukan gambar.", "error");
+    if (!images.length) return;
+    const room = 30 - files.length;
+    if (images.length > room) showToast("Maksimal 30 gambar sekali konversi.", "error");
+    files = files.concat(images.slice(0, Math.max(0, room)));
+    resultBox.classList.add("hidden");
+    renderFiles();
+    if (sourceLabel) showToast(`Gambar${sourceLabel} berhasil dimuat!`, "success");
+  }
+
+  async function loadFormats() {
+    try {
+      const res = await fetch("/api/image/formats");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.formats) && data.formats.length) {
+        formats = data.formats.map((f) => ({ key: f.key, label: f.label }));
+        if (!formats.some((f) => f.key === target)) target = formats[0].key;
+        renderChips();
+      }
+    } catch (_) {
+      /* keep fallback list */
+    }
+  }
+
+  chipsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-fmt]");
+    if (!btn) return;
+    target = btn.dataset.fmt;
+    renderChips();
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove]");
+    if (!btn) return;
+    files.splice(Number(btn.dataset.remove), 1);
+    renderFiles();
+  });
+
+  clearBtn.addEventListener("click", () => {
+    files = [];
+    resultBox.classList.add("hidden");
+    renderFiles();
+  });
+
+  qualityRange.addEventListener("input", () => {
+    qualityVal.textContent = qualityRange.value;
+  });
+
+  bindDropzone($("#imgConvDropzone"), $("#imgConvFileInput"), (picked) => addFiles(picked));
+
+  $("#imgConvPasteBtn").addEventListener("click", async () => {
+    try {
+      const pasted = await readImagesFromClipboard();
+      if (!pasted.length) {
+        showToast("Tidak ada gambar di clipboard. Copy gambar atau screenshot dulu!", "error");
+        return;
+      }
+      addFiles(pasted, " dari clipboard");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  window.addEventListener("paste", (e) => {
+    if (getActiveToolId() !== "image-convert") return;
+    const imgs = Array.from(e.clipboardData?.items || []).filter((it) => it.type.startsWith("image/"));
+    if (!imgs.length) return;
+    e.preventDefault();
+    const pasted = imgs
+      .map((it, i) => {
+        const blob = it.getAsFile();
+        if (!blob) return null;
+        const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+        return new File([blob], `clipboard-${Date.now()}-${i + 1}.${ext}`, { type: blob.type || "image/png" });
+      })
+      .filter(Boolean);
+    addFiles(pasted, " dari clipboard");
+  });
+
+  submitBtn.addEventListener("click", async () => {
+    if (!files.length) return;
+    const fd = new FormData();
+    files.forEach((f) => fd.append("files", f));
+    fd.append("target_format", target);
+    fd.append("quality", qualityRange.value);
+    fd.append("max_width", $("#imgConvMaxWidth").value || "0");
+    fd.append("background", $("#imgConvBgColor").value || "#ffffff");
+
+    const idleText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Mengonversi...";
+    try {
+      const res = await fetch("/api/image/convert", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const okCount = Number(res.headers.get("X-Converted-Count") || 1);
+      const failCount = Number(res.headers.get("X-Failed-Count") || 0);
+      const failNames = decodeURIComponent(res.headers.get("X-Failed-Names") || "");
+      const orig = Number(res.headers.get("X-Original-Size") || 0);
+      const conv = Number(res.headers.get("X-Converted-Size") || 0);
+      const dims = res.headers.get("X-Dimensions") || "";
+      const name = filenameFromDisposition(res.headers.get("Content-Disposition"), `konversi.${target}`);
+      const blob = await res.blob();
+      triggerDownload(blob, name);
+
+      let html = `✅ <strong>${okCount}</strong> gambar → <strong>${escapeHtml(target.toUpperCase())}</strong> • ${formatBytes(
+        orig
+      )} → <strong>${formatBytes(conv)}</strong>`;
+      if (okCount === 1 && dims) html += ` • Resolusi: ${escapeHtml(dims)}`;
+      if (failCount) html += `<br/>⚠️ ${failCount} file gagal & dilewati: ${escapeHtml(failNames)}`;
+      resultBox.innerHTML = html;
+      resultBox.classList.remove("hidden");
+      showToast(failCount ? "Sebagian gambar berhasil dikonversi." : "Konversi selesai!", failCount ? "info" : "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      submitBtn.textContent = idleText;
+      submitBtn.disabled = !files.length;
+    }
+  });
+
+  renderChips();
+  renderFiles();
+  loadFormats();
+}
+
 /* ==================== 6. QR CODE GENERATOR ==================== */
 function initQrGenerator() {
   const sizeRange = $("#qrSizeRange");
@@ -4123,6 +4339,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initMediaDownloader();
   initPhotoDownloader();
   initImageTools();
+  initImageConverter();
   initQrGenerator();
   initLectureRecorder();
   initCitationGenerator();

@@ -85,6 +85,158 @@ def compress_image(
     return result_bytes, stats
 
 
+CONVERT_FORMATS: dict[str, tuple[str, str, str, str]] = {
+    # key: (PIL format, MIME type, extension, human label)
+    "png": ("PNG", "image/png", ".png", "PNG"),
+    "jpg": ("JPEG", "image/jpeg", ".jpg", "JPG / JPEG"),
+    "webp": ("WEBP", "image/webp", ".webp", "WebP"),
+    "bmp": ("BMP", "image/bmp", ".bmp", "BMP"),
+    "gif": ("GIF", "image/gif", ".gif", "GIF"),
+    "tiff": ("TIFF", "image/tiff", ".tiff", "TIFF"),
+    "ico": ("ICO", "image/x-icon", ".ico", "ICO (Ikon)"),
+    "pdf": ("PDF", "application/pdf", ".pdf", "PDF"),
+    "avif": ("AVIF", "image/avif", ".avif", "AVIF"),
+}
+_FORMAT_ALIASES = {"jpeg": "jpg", "jpe": "jpg", "tif": "tiff", "icon": "ico"}
+
+
+def supported_convert_formats() -> list[dict]:
+    """List output formats this server can actually write (AVIF depends on Pillow build)."""
+    from PIL import features
+
+    result = []
+    for key, (_pil, mime, ext, label) in CONVERT_FORMATS.items():
+        if key == "avif" and not features.check("avif"):
+            continue
+        if key == "webp" and not features.check("webp"):
+            continue
+        result.append({"key": key, "label": label, "mime": mime, "ext": ext})
+    return result
+
+
+def _has_alpha(img: Image.Image) -> bool:
+    return img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
+
+
+def _flatten_on_background(img: Image.Image, bg_hex: str) -> Image.Image:
+    color = tuple(int(bg_hex[i : i + 2], 16) for i in (1, 3, 5))
+    if _has_alpha(img):
+        rgba = img.convert("RGBA")
+        canvas = Image.new("RGB", rgba.size, color)
+        canvas.paste(rgba, mask=rgba.split()[3])
+        return canvas
+    return img.convert("RGB")
+
+
+def convert_image_format(
+    img_bytes: bytes,
+    target_format: str,
+    quality: int = 90,
+    max_width: int | None = None,
+    background: str = "#FFFFFF",
+) -> tuple[bytes, dict]:
+    """Convert one image to another file format (PNG/JPG/WebP/BMP/GIF/TIFF/ICO/PDF/AVIF)."""
+    key = target_format.lower().strip().lstrip(".")
+    key = _FORMAT_ALIASES.get(key, key)
+    available = {item["key"]: item for item in supported_convert_formats()}
+    if key not in available:
+        raise ValueError(f"Format output tidak didukung: {target_format}")
+
+    pil_fmt, mime_type, ext, _label = CONVERT_FORMATS[key]
+    clamped_quality = max(10, min(100, int(quality)))
+    bg = background if HEX_COLOR_RE.match(background or "") else "#FFFFFF"
+
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as raw:
+            src_format = (raw.format or "").upper()
+            n_frames = getattr(raw, "n_frames", 1)
+            animated = n_frames > 1 and key in ("gif", "webp") and src_format in ("GIF", "WEBP", "PNG")
+
+            if animated:
+                frames = []
+                durations = []
+                for idx in range(min(n_frames, 300)):
+                    raw.seek(idx)
+                    frame = ImageOps.exif_transpose(raw.convert("RGBA"))
+                    if max_width and max_width > 0 and frame.width > max_width:
+                        new_h = max(1, int(frame.height * max_width / frame.width))
+                        frame = frame.resize((max_width, new_h), Image.Resampling.LANCZOS)
+                    frames.append(frame)
+                    durations.append(raw.info.get("duration", 80))
+                out = io.BytesIO()
+                if key == "gif":
+                    frames[0].save(
+                        out, format="GIF", save_all=True, append_images=frames[1:],
+                        duration=durations, loop=0, disposal=2,
+                    )
+                else:
+                    frames[0].save(
+                        out, format="WEBP", save_all=True, append_images=frames[1:],
+                        duration=durations, loop=0, quality=clamped_quality,
+                    )
+                orig_w, orig_h = raw.size
+                new_w, new_h = frames[0].size
+                result_bytes = out.getvalue()
+            else:
+                raw.seek(0)
+                img = ImageOps.exif_transpose(raw)
+                orig_w, orig_h = img.size
+
+                if max_width and max_width > 0 and img.width > max_width:
+                    new_h = max(1, int(img.height * max_width / img.width))
+                    img = img.resize((max_width, new_h), Image.Resampling.LANCZOS)
+
+                out = io.BytesIO()
+                if key in ("jpg", "bmp", "pdf"):
+                    img = _flatten_on_background(img, bg)
+                elif key == "ico":
+                    img = img.convert("RGBA")
+                    side = min(256, max(img.width, img.height))
+                    img.thumbnail((side, side), Image.Resampling.LANCZOS)
+                    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+                    square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+                    img = square
+                elif img.mode not in ("RGB", "RGBA", "L", "LA"):
+                    img = img.convert("RGBA" if _has_alpha(img) else "RGB")
+
+                if key == "png":
+                    img.save(out, format="PNG", optimize=True)
+                elif key == "jpg":
+                    img.save(out, format="JPEG", quality=clamped_quality, optimize=True, progressive=True)
+                elif key == "webp":
+                    img.save(out, format="WEBP", quality=clamped_quality, method=6)
+                elif key == "avif":
+                    img.save(out, format="AVIF", quality=clamped_quality)
+                elif key == "bmp":
+                    img.save(out, format="BMP")
+                elif key == "gif":
+                    img.save(out, format="GIF")
+                elif key == "tiff":
+                    img.save(out, format="TIFF", compression="tiff_deflate")
+                elif key == "ico":
+                    sizes = [(s, s) for s in (16, 32, 48, 64, 128, 256) if s <= img.width]
+                    img.save(out, format="ICO", sizes=sizes or [(img.width, img.height)])
+                else:  # pdf
+                    img.save(out, format="PDF", resolution=100.0)
+
+                new_w, new_h = img.size
+                result_bytes = out.getvalue()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Gambar tidak dapat diproses: {exc}") from exc
+
+    return result_bytes, {
+        "original_size": len(img_bytes),
+        "converted_size": len(result_bytes),
+        "original_dimensions": f"{orig_w}x{orig_h}",
+        "new_dimensions": f"{new_w}x{new_h}",
+        "source_format": src_format or "?",
+        "mime_type": mime_type,
+        "extension": ext,
+    }
+
+
 def generate_qr_code(
     text: str,
     box_size: int = 10,

@@ -2405,3 +2405,63 @@ body.modal-open {
     text-overflow: ellipsis;
   }
 }
+
+
+/* ==================== IMAGE FORMAT CONVERTER ==================== */
+.fmt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fmt-chip {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+}
+
+.fmt-chip:hover {
+  border-color: var(--primary);
+}
+
+.fmt-chip:active {
+  transform: scale(0.97);
+}
+
+.fmt-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.conv-file-ext {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+@media (max-width: 720px) {
+  .fmt-chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .fmt-chip {
+    padding: 8px 6px;
+    min-height: 44px;
+  }
+}

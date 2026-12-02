@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.7.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.8.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -67,6 +67,9 @@
           </button>
           <button class="nav-item" data-tool="image-tools">
             <span class="nav-icon">🖼️</span><span>Kompres &amp; Konversi Gambar</span>
+          </button>
+          <button class="nav-item" data-tool="image-convert">
+            <span class="nav-icon">🔁</span><span>Ubah Format Gambar</span>
           </button>
           <button class="nav-item" data-tool="qr-generator">
             <span class="nav-icon">📱</span><span>QR Code Generator</span>
@@ -214,6 +217,11 @@
               <div class="tool-card-icon accent-amber">🖼️</div>
               <h4>Kompres &amp; Konversi Gambar</h4>
               <p>Perkecil ukuran foto dan ubah format ke WebP, JPG, atau PNG tanpa ribet.</p>
+            </article>
+            <article class="tool-card" data-jump="image-convert" data-keywords="ubah ganti konversi format ekstensi gambar png jpg jpeg webp bmp gif tiff ico pdf avif heic converter">
+              <div class="tool-card-icon accent-cyan">🔁</div>
+              <h4>Ubah Format Gambar</h4>
+              <p>Ganti ekstensi gambar (PNG ↔ JPG ↔ WebP, BMP, GIF, TIFF, ICO, PDF, AVIF) — bisa banyak file sekaligus.</p>
             </article>
             <article class="tool-card" data-jump="qr-generator" data-keywords="qr code barcode link google form kuesioner skripsi">
               <div class="tool-card-icon accent-emerald">📱</div>
@@ -724,6 +732,61 @@
 
             <div class="action-bar">
               <button id="imgCompSubmitBtn" class="btn btn-primary" disabled>Kompres &amp; Unduh Gambar</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6B. IMAGE FORMAT CONVERTER -->
+        <section id="panel-image-convert" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🔁 Ubah Format Gambar</h2>
+              <p class="muted">Ganti ekstensi gambar tanpa ribet: PNG, JPG, WebP, BMP, GIF, TIFF, ICO, PDF, atau AVIF. Bisa banyak file sekaligus (hasilnya otomatis jadi ZIP).</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="imgConvDropzone" class="dropzone" tabindex="0">
+              <input id="imgConvFileInput" type="file" accept="image/*" multiple hidden />
+              <div class="dropzone-icon">🔁</div>
+              <div class="dropzone-title">Klik, seret gambar (boleh banyak), atau tekan <strong>Ctrl+V</strong> untuk paste</div>
+              <div id="imgConvFileLabel" class="dropzone-sub">PNG, JPG, WebP, BMP, GIF, TIFF, ICO, AVIF — maks. 30 file, 30 MB per file</div>
+            </div>
+
+            <div class="inline-btns" style="margin-top: 12px;">
+              <button id="imgConvPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Gambar dari Clipboard</button>
+              <button id="imgConvClearBtn" type="button" class="btn btn-secondary btn-sm hidden">✕ Hapus Semua</button>
+            </div>
+
+            <div id="imgConvFileList" class="file-list compact-list hidden"></div>
+
+            <div class="form-group">
+              <label class="field-label">Ubah ke format</label>
+              <div id="imgConvFormatChips" class="fmt-chips" role="radiogroup" aria-label="Format tujuan"></div>
+              <div id="imgConvFormatNote" class="muted tiny" style="margin-top: 8px;"></div>
+            </div>
+
+            <div class="three-col" style="margin-top: 6px;">
+              <div id="imgConvQualityGroup" class="form-group">
+                <label class="field-label" for="imgConvQualityRange">Kualitas: <span id="imgConvQualityVal">90</span>%</label>
+                <input id="imgConvQualityRange" type="range" min="30" max="100" value="90" class="range" />
+              </div>
+
+              <div class="form-group">
+                <label class="field-label" for="imgConvMaxWidth">Lebar Maksimal (px, opsional)</label>
+                <input id="imgConvMaxWidth" type="number" min="0" max="8000" step="100" value="0" class="input" placeholder="0 = ukuran asli" />
+              </div>
+
+              <div id="imgConvBgGroup" class="form-group">
+                <label class="field-label" for="imgConvBgColor">Warna latar (untuk area transparan)</label>
+                <input id="imgConvBgColor" type="color" value="#ffffff" class="color-input" />
+              </div>
+            </div>
+
+            <div id="imgConvResultBox" class="result-banner hidden"></div>
+
+            <div class="action-bar">
+              <button id="imgConvSubmitBtn" class="btn btn-primary" disabled>Konversi &amp; Unduh</button>
             </div>
           </div>
         </section>
@@ -1520,6 +1583,6 @@
   <!-- Toast container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=1.7.0"></script>
+  <script src="/static/app.js?v=1.8.0"></script>
 </body>
 </html>

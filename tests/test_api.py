@@ -663,3 +663,80 @@ def test_auto_language_slang_bank_and_mobile_access() -> None:
     assert mb["render_url"].startswith("https://")
     assert mb["render_qr"].startswith("data:image/png;base64,")
     assert mb["vercel_qr"].startswith("data:image/png;base64,")
+
+
+def test_image_convert_single_formats_and_batch_zip() -> None:
+    import zipfile
+
+    png_rgba = io.BytesIO()
+    Image.new("RGBA", (64, 40), (255, 0, 0, 0)).save(png_rgba, format="PNG")
+    png_bytes = png_rgba.getvalue()
+
+    fmts = _request("GET", "/api/image/formats").json()["formats"]
+    keys = {f["key"] for f in fmts}
+    assert {"png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "pdf"} <= keys
+
+    expected = {
+        "jpg": "JPEG",
+        "webp": "WEBP",
+        "bmp": "BMP",
+        "gif": "GIF",
+        "tiff": "TIFF",
+        "ico": "ICO",
+        "png": "PNG",
+    }
+    for key, pil_name in expected.items():
+        res = _request(
+            "POST",
+            "/api/image/convert",
+            files=[("files", ("foto.png", png_bytes, "image/png"))],
+            data={"target_format": key, "quality": "85"},
+        )
+        assert res.status_code == 200, (key, res.text)
+        assert Image.open(io.BytesIO(res.content)).format == pil_name
+        assert f".{key}" in res.headers["content-disposition"]
+
+    # Transparent PNG -> JPG must flatten onto the chosen background color (red here)
+    res = _request(
+        "POST",
+        "/api/image/convert",
+        files=[("files", ("a.png", png_bytes, "image/png"))],
+        data={"target_format": "jpg", "background": "#00FF00"},
+    )
+    px = Image.open(io.BytesIO(res.content)).convert("RGB").getpixel((5, 5))
+    assert px[1] > 200 and px[0] < 60
+
+    pdf_res = _request(
+        "POST",
+        "/api/image/convert",
+        files=[("files", ("a.png", png_bytes, "image/png"))],
+        data={"target_format": "pdf"},
+    )
+    assert pdf_res.content.startswith(b"%PDF")
+
+    # Batch of two (+ one invalid file) -> ZIP with unique names
+    res = _request(
+        "POST",
+        "/api/image/convert",
+        files=[
+            ("files", ("dup.png", png_bytes, "image/png")),
+            ("files", ("dup.jpg", _make_sample_image(120, 80, "JPEG"), "image/jpeg")),
+            ("files", ("rusak.png", b"not an image", "image/png")),
+        ],
+        data={"target_format": "webp", "max_width": "50"},
+    )
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/zip"
+    assert res.headers["x-converted-count"] == "2"
+    assert res.headers["x-failed-count"] == "1"
+    with zipfile.ZipFile(io.BytesIO(res.content)) as zf:
+        assert sorted(zf.namelist()) == ["dup-2.webp", "dup.webp"]
+        assert Image.open(io.BytesIO(zf.read("dup.webp"))).width <= 50
+
+    bad = _request(
+        "POST",
+        "/api/image/convert",
+        files=[("files", ("x.png", png_bytes, "image/png"))],
+        data={"target_format": "exe"},
+    )
+    assert bad.status_code == 400

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import io
 import os
 import shutil
 import socket
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -20,7 +22,12 @@ from app.services.gemini_service import (
     has_server_gemini_key,
     test_gemini_connection,
 )
-from app.services.image_service import compress_image, generate_qr_code
+from app.services.image_service import (
+    compress_image,
+    convert_image_format,
+    generate_qr_code,
+    supported_convert_formats,
+)
 from app.services.media_service import (
     download_media,
     get_js_runtimes,
@@ -327,6 +334,102 @@ async def api_image_compress(
             "X-Dimensions": f"{stats['original_dimensions']} -> {stats['new_dimensions']}",
         },
     )
+
+
+@app.get("/api/image/formats")
+def api_image_formats() -> dict:
+    return {"formats": supported_convert_formats()}
+
+
+MAX_CONVERT_FILES = 30
+MAX_CONVERT_FILE_BYTES = 30 * 1024 * 1024
+
+
+def _convert_batch(
+    items: list[tuple[str, bytes]],
+    target_format: str,
+    quality: int,
+    max_width: int | None,
+    background: str,
+) -> tuple[list[tuple[str, bytes, dict]], list[str]]:
+    converted: list[tuple[str, bytes, dict]] = []
+    failed: list[str] = []
+    used_names: set[str] = set()
+    for filename, data in items:
+        try:
+            result, stats = convert_image_format(data, target_format, quality, max_width, background)
+        except ValueError:
+            failed.append(filename)
+            continue
+        stem = Path(filename or "image").stem or "image"
+        name = f"{stem}{stats['extension']}"
+        counter = 2
+        while name.lower() in used_names:
+            name = f"{stem}-{counter}{stats['extension']}"
+            counter += 1
+        used_names.add(name.lower())
+        converted.append((name, result, stats))
+    return converted, failed
+
+
+@app.post("/api/image/convert")
+async def api_image_convert(
+    files: list[UploadFile] = File(...),
+    target_format: str = Form("png"),
+    quality: int = Form(90),
+    max_width: int = Form(0),
+    background: str = Form("#FFFFFF"),
+) -> Response:
+    if not files:
+        raise HTTPException(status_code=400, detail="Pilih minimal 1 gambar.")
+    if len(files) > MAX_CONVERT_FILES:
+        raise HTTPException(status_code=400, detail=f"Maksimal {MAX_CONVERT_FILES} gambar sekali konversi.")
+
+    items: list[tuple[str, bytes]] = []
+    for f in files:
+        content = await f.read()
+        if len(content) > MAX_CONVERT_FILE_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{f.filename or 'Gambar'} terlalu besar (maksimal 30 MB per file).",
+            )
+        items.append((f.filename or "image", content))
+
+    converted, failed = await run_in_threadpool(
+        _convert_batch, items, target_format, quality, max_width if max_width > 0 else None, background
+    )
+    if not converted:
+        raise HTTPException(
+            status_code=400,
+            detail="Semua gambar gagal dikonversi. Pastikan file adalah gambar valid dan format tujuan didukung.",
+        )
+
+    headers = {
+        "X-Converted-Count": str(len(converted)),
+        "X-Failed-Count": str(len(failed)),
+        "X-Failed-Names": quote(", ".join(failed)),
+    }
+    if len(converted) == 1:
+        name, data, stats = converted[0]
+        headers.update(
+            {
+                "Content-Disposition": _content_disposition(name),
+                "X-Original-Size": str(stats["original_size"]),
+                "X-Converted-Size": str(stats["converted_size"]),
+                "X-Dimensions": f"{stats['original_dimensions']} -> {stats['new_dimensions']}",
+                "X-Source-Format": stats["source_format"],
+            }
+        )
+        return Response(content=data, media_type=stats["mime_type"], headers=headers)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        for name, data, _stats in converted:
+            zf.writestr(name, data)
+    headers["Content-Disposition"] = _content_disposition("gambar-konversi.zip")
+    headers["X-Original-Size"] = str(sum(s["original_size"] for _n, _d, s in converted))
+    headers["X-Converted-Size"] = str(sum(s["converted_size"] for _n, _d, s in converted))
+    return Response(content=buf.getvalue(), media_type="application/zip", headers=headers)
 
 
 @app.post("/api/qr/generate")
