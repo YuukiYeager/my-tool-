@@ -216,10 +216,8 @@ def _build_attempt_strategies(
 ) -> list[tuple[bool, list[str] | None]]:
     """Return ordered (use_cookies, yt_clients) fallback strategies.
 
-    For YouTube, stale/PO-token-missing cookies often trigger
-    'Video unavailable. This content isn't available.' even on public videos.
-    So we automatically try cookieless first, then with cookies, then working
-    alternate clients ('android_vr', 'mweb').
+    Uses yt-dlp's PO-token-free clients (`visionos`, `ios_producer`, `tv_samsung`)
+    so YouTube works reliably even when `web` hits bot checks or lacks a PO Token.
     """
     has_cookie = bool(
         (cookie_file and cookie_file.exists())
@@ -229,12 +227,19 @@ def _build_attempt_strategies(
     if _is_youtube_url(url):
         if has_cookie:
             return [
-                (False, None),                  # Public YouTube works best without cookies (up to 4K via Deno)
-                (True, None),                   # Retry with cookies (e.g. age-restricted / members / bot check)
-                (False, ["android_vr", "mweb"]),  # Proven cookieless fallback clients
+                (False, None),                    # Default + Deno (up to 4K)
+                (False, ["visionos"]),            # PO-token-free, JS-free, up to 4K
+                (False, ["ios_producer"]),        # PO-token-free, JS-free, up to 1080p
+                (True, ["tv_samsung"]),           # Supports cookies WITHOUT PO Token (up to 4K)!
+                (True, None),                     # Default with user cookies
+                (False, ["tv_samsung"]),          # Cookieless tv_samsung (up to 4K)
+                (False, ["android_vr", "mweb"]),  # Mobile fallback
             ]
         return [
             (False, None),
+            (False, ["visionos"]),
+            (False, ["ios_producer"]),
+            (False, ["tv_samsung"]),
             (False, ["android_vr", "mweb"]),
         ]
 
@@ -356,7 +361,8 @@ def inspect_media(
 
     info = None
     first_exc: Exception | None = None
-    cookie_exc: Exception | None = None
+    cookie_attempt_exc: Exception | None = None
+    cookie_read_exc: Exception | None = None
     try:
         for use_cookies, yt_clients in strategies:
             opts = _build_base_ydl_opts(
@@ -374,12 +380,14 @@ def inspect_media(
                     break
             except Exception as exc:
                 if _is_cookie_read_error(exc):
-                    cookie_exc = exc
+                    cookie_read_exc = exc
+                elif use_cookies and cookie_attempt_exc is None:
+                    cookie_attempt_exc = exc
                 elif first_exc is None:
                     first_exc = exc
                 continue
         if not info:
-            chosen_exc = cookie_exc or first_exc
+            chosen_exc = cookie_read_exc or cookie_attempt_exc or first_exc
             if chosen_exc is not None:
                 raise ValueError(_friendly_error(chosen_exc, valid_url)) from chosen_exc
     finally:
@@ -539,7 +547,8 @@ def download_media(
 
     title = "media"
     first_exc: Exception | None = None
-    cookie_exc: Exception | None = None
+    cookie_attempt_exc: Exception | None = None
+    cookie_read_exc: Exception | None = None
     succeeded = False
 
     try:
@@ -565,12 +574,14 @@ def download_media(
                 break
             except Exception as exc:
                 if _is_cookie_read_error(exc):
-                    cookie_exc = exc
+                    cookie_read_exc = exc
+                elif use_cookies and cookie_attempt_exc is None:
+                    cookie_attempt_exc = exc
                 elif first_exc is None:
                     first_exc = exc
                 continue
         if not succeeded:
-            chosen_exc = cookie_exc or first_exc
+            chosen_exc = cookie_read_exc or cookie_attempt_exc or first_exc
             if chosen_exc is not None:
                 shutil.rmtree(temp_dir, ignore_errors=True)
                 raise ValueError(_friendly_error(chosen_exc, valid_url)) from chosen_exc
