@@ -10,6 +10,7 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadF
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.services.image_service import compress_image, generate_qr_code
 from app.services.media_service import download_media, get_js_runtimes, has_deno, has_ffmpeg, inspect_media
@@ -83,7 +84,7 @@ async def api_pdf_merge(files: list[UploadFile] = File(...)) -> Response:
         content = await f.read()
         payload.append((f.filename or "file.pdf", content))
     try:
-        merged = merge_pdfs(payload)
+        merged = await run_in_threadpool(merge_pdfs, payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -104,7 +105,7 @@ async def api_pdf_compress(
 ) -> Response:
     content = await file.read()
     try:
-        compressed, stats = compress_pdf(content, level=level)
+        compressed, stats = await run_in_threadpool(compress_pdf, content, level)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -129,7 +130,7 @@ async def api_pdf_split(
 ) -> Response:
     content = await file.read()
     try:
-        result, extracted_count = split_pdf(content, page_ranges=pages)
+        result, extracted_count = await run_in_threadpool(split_pdf, content, pages)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -154,7 +155,7 @@ async def api_images_to_pdf(
         content = await f.read()
         payload.append((f.filename or "image.jpg", content))
     try:
-        pdf_data = images_to_pdf(payload, page_size=page_size)
+        pdf_data = await run_in_threadpool(images_to_pdf, payload, page_size)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -169,7 +170,7 @@ async def api_images_to_pdf(
 
 
 @app.post("/api/media/inspect")
-async def api_media_inspect(req: MediaInspectRequest) -> dict:
+def api_media_inspect(req: MediaInspectRequest) -> dict:
     try:
         return inspect_media(
             req.url,
@@ -181,7 +182,7 @@ async def api_media_inspect(req: MediaInspectRequest) -> dict:
 
 
 @app.post("/api/media/download")
-async def api_media_download(req: MediaDownloadRequest, background_tasks: BackgroundTasks) -> FileResponse:
+def api_media_download(req: MediaDownloadRequest, background_tasks: BackgroundTasks) -> FileResponse:
     try:
         temp_dir, file_path, safe_name = download_media(
             req.url,
@@ -210,11 +211,12 @@ async def api_image_compress(
 ) -> Response:
     content = await file.read()
     try:
-        result, stats = compress_image(
+        result, stats = await run_in_threadpool(
+            compress_image,
             content,
-            output_format=output_format,
-            quality=quality,
-            max_width=max_width if max_width > 0 else None,
+            output_format,
+            quality,
+            max_width if max_width > 0 else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -234,7 +236,7 @@ async def api_image_compress(
 
 
 @app.post("/api/qr/generate")
-async def api_qr_generate(req: QrGenerateRequest) -> Response:
+def api_qr_generate(req: QrGenerateRequest) -> Response:
     try:
         png_bytes = generate_qr_code(
             text=req.text,
