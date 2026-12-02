@@ -1,7 +1,7 @@
 /* MyTool — Student Utility Hub Frontend Logic */
 
 const TOOL_TITLES = {
-  dashboard: "MyTool",
+  dashboard: "MyToolz",
   "pdf-merge": "Gabung PDF",
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
@@ -693,7 +693,7 @@ function initNavigation() {
   });
 
   $("#openSidebarBtn").addEventListener("click", openMobileSidebar);
-  $("#closeSidebarBtn").addEventListener("click", closeMobileSidebar);
+  $("#closeSidebarBtn")?.addEventListener("click", closeMobileSidebar);
   $("#sidebarOverlay").addEventListener("click", closeMobileSidebar);
 
   // Allow tapping anywhere inside the search pill (including the 🔍 icon) to focus the input on iOS/mobile
@@ -869,7 +869,7 @@ function syncAllGeminiControls() {
         "✅ <strong>Gemini API Key Browser tersimpan lokal.</strong> Siap dipakai untuk semua fitur di perangkat ini.";
     } else {
       mStatus.innerHTML =
-        "💡 <strong>Belum ada Gemini API Key.</strong> MyTool tetap berjalan normal memakai mesin bawaan gratis — atau tempel API Key dari <em>aistudio.google.com</em> di bawah untuk mengaktifkan Gemini AI.";
+        "💡 <strong>Belum ada Gemini API Key.</strong> MyToolz tetap berjalan normal memakai mesin bawaan gratis — atau tempel API Key dari <em>aistudio.google.com</em> di bawah untuk mengaktifkan Gemini AI.";
     }
   }
 }
@@ -932,7 +932,7 @@ function initGeminiSettings() {
     syncAllGeminiControls();
     showToast(
       isGeminiActive()
-        ? "Pengaturan Gemini AI disimpan & aktif di seluruh MyTool!"
+        ? "Pengaturan Gemini AI disimpan & aktif di seluruh MyToolz!"
         : "Pengaturan disimpan (Mode Built-in Gratis aktif).",
       "success"
     );

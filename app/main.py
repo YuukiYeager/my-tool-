@@ -59,7 +59,7 @@ if not STATIC_DIR.exists():
         STATIC_DIR = alt_static
 
 app = FastAPI(
-    title="MyTool — Student Utility Hub",
+    title="MyToolz — Student Utility Hub",
     description="All-in-one utility web app for students: PDF tools, Video Downloader (YT/IG/TikTok), Image Compressor, Citation Generator, GPA Calculator, Pomodoro, and QR Code.",
     version="1.0.0",
 )
@@ -124,7 +124,7 @@ async def health() -> dict:
     js_runtimes = list(get_js_runtimes().keys())
     return {
         "status": "ok",
-        "app": "MyTool — Student Utility Hub",
+        "app": "MyToolz — Student Utility Hub",
         "version": "1.6.0",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": has_deno(),

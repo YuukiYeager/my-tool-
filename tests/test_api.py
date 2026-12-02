@@ -56,7 +56,7 @@ def test_health_and_homepage() -> None:
 
     home = _request("GET", "/")
     assert home.status_code == 200
-    assert "MyTool" in home.text
+    assert "MyToolz" in home.text
 
 
 def test_platform_and_story_detection() -> None:
