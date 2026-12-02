@@ -2569,6 +2569,39 @@ body.modal-open {
 }
 
 
+.ocr-pdf-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.ocr-pdf-select {
+  width: auto;
+  min-width: 140px;
+  padding: 6px 10px;
+}
+
+.ocr-cam-stage {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border);
+}
+
+.ocr-cam-stage video {
+  display: block;
+  width: 100%;
+  max-height: 55dvh;
+  object-fit: cover;
+}
+
 /* ==================== FILE PREVIEW (tray + modal) ==================== */
 .preview-tray {
   display: flex;

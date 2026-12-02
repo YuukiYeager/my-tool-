@@ -679,9 +679,15 @@ function openModalWithHistory(modalName, backdropEl) {
   }
 }
 
+let ocrCameraCleanup = null;
+
 function closeAllModalsUi() {
   $("#geminiModalBackdrop")?.classList.add("hidden");
   $("#mobileModalBackdrop")?.classList.add("hidden");
+  if (!$("#ocrCamModalBackdrop")?.classList.contains("hidden")) {
+    $("#ocrCamModalBackdrop")?.classList.add("hidden");
+    ocrCameraCleanup?.();
+  }
   const previewModal = $("#filePreviewBackdrop");
   if (previewModal && !previewModal.classList.contains("hidden")) window.FilePreview?.cleanup();
   document.body.classList.remove("modal-open");
@@ -689,9 +695,11 @@ function closeAllModalsUi() {
 
 function closeModalWithHistory(backdropEl) {
   if (backdropEl) backdropEl.classList.add("hidden");
+  if (backdropEl?.id === "ocrCamModalBackdrop") ocrCameraCleanup?.();
   const anyVisible =
     !$("#geminiModalBackdrop")?.classList.contains("hidden") ||
     !$("#mobileModalBackdrop")?.classList.contains("hidden") ||
+    !$("#ocrCamModalBackdrop")?.classList.contains("hidden") ||
     ($("#filePreviewBackdrop") && !$("#filePreviewBackdrop").classList.contains("hidden"));
   if (!anyVisible) document.body.classList.remove("modal-open");
   if (history.state?.modal) {
@@ -2071,13 +2079,58 @@ function extractCleanOcrText(data, filterNoise) {
   return { text: finalText || rawText, removedNoise, avgConfidence };
 }
 
+let ocrPdfJsPromise = null;
+function loadOcrPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (ocrPdfJsPromise) return ocrPdfJsPromise;
+  ocrPdfJsPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/static/vendor/pdfjs/pdf.min.js";
+    s.onload = () => {
+      if (!window.pdfjsLib) return reject(new Error("Gagal memuat pembaca PDF."));
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js";
+      resolve(window.pdfjsLib);
+    };
+    s.onerror = () => {
+      ocrPdfJsPromise = null;
+      reject(new Error("Pembaca PDF gagal dimuat."));
+    };
+    document.head.appendChild(s);
+  });
+  return ocrPdfJsPromise;
+}
+
+async function renderPdfPageToImageFile(pdfDoc, pageNum, scale = 2.1) {
+  const page = await pdfDoc.getPage(pageNum);
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(vp.width);
+  canvas.height = Math.round(vp.height);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
+  return new File([blob], `halaman-${pageNum}.png`, { type: "image/png" });
+}
+
 function initImageOcr() {
   let currentFile = null;
+  let currentPdfDoc = null;
   let previewUrl = null;
   let isRunning = false;
+  let camStream = null;
+  let camFacing = "environment";
 
   const dropzone = $("#ocrDropzone");
   const fileInput = $("#ocrFileInput");
+  const cameraInput = $("#ocrCameraInput");
+  const cameraBtn = $("#ocrCameraBtn");
+  const camBackdrop = $("#ocrCamModalBackdrop");
+  const camVideo = $("#ocrCamVideo");
+  const pdfBar = $("#ocrPdfBar");
+  const pdfPageSelect = $("#ocrPdfPageSelect");
+  const pdfAllCheck = $("#ocrPdfAllCheck");
   const placeholder = $("#ocrPlaceholder");
   const previewWrap = $("#ocrPreviewWrap");
   const previewImg = $("#ocrPreviewImg");
@@ -2097,6 +2150,9 @@ function initImageOcr() {
   const resultStats = $("#ocrResultStats");
   const outputArea = $("#ocrOutputArea");
 
+  const isPdfFile = (f) => Boolean(f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name || "")));
+  const isImageFile = (f) => Boolean(f && (f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|avif|tiff?|heic|heif)$/i.test(f.name || "")));
+
   bindDirectionToggle(".ocr-dir-btn", outputArea);
 
   previewImg.classList.add("tap-to-preview");
@@ -2107,11 +2163,53 @@ function initImageOcr() {
     window.FilePreview?.open(currentFile);
   });
 
-  function setOcrFile(file, sourceTag = "", fromPaste = false) {
-    if (!file || !file.type.startsWith("image/")) {
-      showToast("File harus berupa gambar (PNG, JPG, WebP, atau screenshot clipboard).", "error");
+  async function renderPdfPreview(pageNum) {
+    if (!currentPdfDoc) return;
+    const imgFile = await renderPdfPageToImageFile(currentPdfDoc, pageNum, 1.3);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(imgFile);
+    previewImg.src = previewUrl;
+  }
+
+  async function setOcrFile(file, sourceTag = "", fromPaste = false) {
+    if (!file || (!isImageFile(file) && !isPdfFile(file))) {
+      showToast("Pilih gambar (JPG/PNG/WebP), foto kamera, atau file PDF.", "error");
       return;
     }
+
+    if (currentPdfDoc) {
+      try {
+        currentPdfDoc.destroy();
+      } catch {
+        /* ignore */
+      }
+      currentPdfDoc = null;
+    }
+
+    if (isPdfFile(file)) {
+      currentFile = file;
+      fileLabel.textContent = `📄 Memuat PDF ${file.name}...`;
+      placeholder.classList.add("hidden");
+      previewWrap.classList.remove("hidden");
+      clearImgBtn.classList.remove("hidden");
+      try {
+        const lib = await loadOcrPdfJs();
+        const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+        currentPdfDoc = doc;
+        pdfPageSelect.innerHTML = Array.from({ length: doc.numPages }, (_, i) => `<option value="${i + 1}">Halaman ${i + 1} / ${doc.numPages}</option>`).join("");
+        pdfAllCheck.checked = false;
+        pdfBar.classList.toggle("hidden", false);
+        await renderPdfPreview(1);
+        fileLabel.textContent = `📄 ${file.name} (${doc.numPages} halaman • ${formatBytes(file.size)})`;
+        runBtn.disabled = false;
+      } catch (err) {
+        clearImage();
+        showToast(err?.name === "PasswordException" ? "PDF terkunci password, tidak bisa dipindai." : "Gagal membaca file PDF.", "error");
+      }
+      return;
+    }
+
+    pdfBar.classList.add("hidden");
     currentFile = file;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
@@ -2129,17 +2227,96 @@ function initImageOcr() {
 
   function clearImage() {
     currentFile = null;
+    if (currentPdfDoc) {
+      try {
+        currentPdfDoc.destroy();
+      } catch {
+        /* ignore */
+      }
+      currentPdfDoc = null;
+    }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     previewImg.src = "";
+    pdfBar.classList.add("hidden");
     placeholder.classList.remove("hidden");
     previewWrap.classList.add("hidden");
     clearImgBtn.classList.add("hidden");
     runBtn.disabled = true;
   }
 
+  pdfPageSelect?.addEventListener("change", () => {
+    renderPdfPreview(Number(pdfPageSelect.value) || 1);
+  });
+
   bindDropzone(dropzone, fileInput, (files) => {
     setOcrFile(files[0]);
+  });
+
+  cameraInput?.addEventListener("change", () => {
+    const f = cameraInput.files?.[0];
+    cameraInput.value = "";
+    if (f) setOcrFile(f, " • dari Kamera", true);
+  });
+
+  function stopCameraStream() {
+    if (camStream) {
+      camStream.getTracks().forEach((t) => t.stop());
+      camStream = null;
+    }
+    if (camVideo) camVideo.srcObject = null;
+  }
+  ocrCameraCleanup = stopCameraStream;
+
+  async function startLiveCamera() {
+    stopCameraStream();
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: camFacing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+    camVideo.srcObject = camStream;
+    await camVideo.play();
+  }
+
+  cameraBtn?.addEventListener("click", async () => {
+    const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobileDevice || !navigator.mediaDevices?.getUserMedia) {
+      cameraInput?.click();
+      return;
+    }
+    try {
+      openModalWithHistory("ocr-camera", camBackdrop);
+      await startLiveCamera();
+    } catch {
+      closeModalWithHistory(camBackdrop);
+      cameraInput?.click();
+    }
+  });
+
+  $("#ocrCamCloseBtn")?.addEventListener("click", () => closeModalWithHistory(camBackdrop));
+  camBackdrop?.addEventListener("click", (e) => {
+    if (e.target === camBackdrop) closeModalWithHistory(camBackdrop);
+  });
+  $("#ocrCamSwitchBtn")?.addEventListener("click", async () => {
+    camFacing = camFacing === "environment" ? "user" : "environment";
+    try {
+      await startLiveCamera();
+    } catch {
+      showToast("Kamera lain tidak tersedia pada perangkat ini.", "info");
+    }
+  });
+  $("#ocrCamCaptureBtn")?.addEventListener("click", async () => {
+    if (!camVideo?.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = camVideo.videoWidth;
+    canvas.height = camVideo.videoHeight;
+    canvas.getContext("2d").drawImage(camVideo, 0, 0);
+    const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.92));
+    closeModalWithHistory(camBackdrop);
+    if (blob) {
+      const f = new File([blob], `scan-kamera-${Date.now()}.jpg`, { type: "image/jpeg" });
+      setOcrFile(f, " • dari Kamera", true);
+    }
   });
 
   $("#ocrChooseBtn").addEventListener("click", () => fileInput.click());
@@ -2195,115 +2372,138 @@ function initImageOcr() {
     ocrUseGeminiCheck.dataset.userTouched = "1";
   });
 
+  async function ocrSingleImage(imageFile, pageTag = "") {
+    const useGeminiOcr = Boolean(ocrUseGeminiCheck?.checked && isGeminiAvailable());
+    if (useGeminiOcr) {
+      statusLabel.textContent = `🧠 Membaca${pageTag} dengan Gemini Vision OCR...`;
+      percentLabel.textContent = "40%";
+      progressFill.style.width = "40%";
+      try {
+        const gCfg = getGeminiPayload();
+        const fd = new FormData();
+        fd.append("file", imageFile);
+        fd.append("language", "auto");
+        fd.append("gemini_tier", gCfg.gemini_tier);
+        if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
+        const res = await fetch("/api/ocr/gemini", { method: "POST", body: fd });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        return {
+          text: (data.text || "").trim(),
+          engine: `✨ Gemini Vision OCR (${data.model || "gemini"})`,
+          langBadge: data.language_label ? ` • 🌐 ${data.language_label}` : "",
+          hasArabic: /[\u0600-\u06FF]/.test(data.text || ""),
+          conf: null,
+          removedNoise: 0,
+        };
+      } catch {
+        statusLabel.textContent = `Gemini sibuk — beralih ke Tesseract OCR${pageTag}...`;
+      }
+    }
+
+    statusLabel.textContent = `Memuat engine OCR multi-bahasa (Tesseract.js)${pageTag}...`;
+    percentLabel.textContent = "5%";
+    progressFill.style.width = "5%";
+
+    const Tesseract = await loadTesseractJs();
+    const lang = "ind+eng+ara";
+    const psm = psmSelect.value || "3";
+    const useBest = bestModelCheck.checked;
+    const sourceInput = await preprocessImageForOcr(imageFile, enhanceCheck.checked);
+
+    const statusMap = {
+      "loading tesseract core": "Memuat mesin OCR...",
+      "initializing tesseract": "Menginisialisasi OCR...",
+      "loading language traineddata": `Mengunduh kamus ${useBest ? "HD " : ""}(${lang})...`,
+      "initializing api": "Menyiapkan pembacaan...",
+      "recognizing text": `Memindai kata${pageTag}...`,
+    };
+
+    const workerOpts = {
+      logger: (m) => {
+        if (m.status) statusLabel.textContent = statusMap[m.status] || m.status;
+        if (typeof m.progress === "number") {
+          const pct = Math.max(5, Math.min(100, Math.round(m.progress * 100)));
+          percentLabel.textContent = `${pct}%`;
+          progressFill.style.width = `${pct}%`;
+        }
+      },
+    };
+    if (useBest) workerOpts.langPath = "https://tessdata.projectnaptha.com/4.0.0_best";
+
+    const worker = await Tesseract.createWorker(lang, 1, workerOpts);
+    let result;
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: "1" });
+      result = await worker.recognize(sourceInput);
+    } finally {
+      await worker.terminate();
+    }
+
+    const cleaned = extractCleanOcrText(result.data, filterNoiseCheck.checked);
+    return {
+      text: (cleaned.text || "").trim(),
+      engine: null,
+      langBadge: "",
+      hasArabic: /[\u0600-\u06FF]/.test(cleaned.text || ""),
+      conf: cleaned.avgConfidence,
+      removedNoise: cleaned.removedNoise,
+    };
+  }
+
   async function runOcr() {
     if (!currentFile || isRunning) return;
     isRunning = true;
     runBtn.disabled = true;
     runBtn.textContent = "⏳ Sedang membaca teks...";
     progressWrap.classList.remove("hidden");
-    const useGeminiOcr = Boolean(ocrUseGeminiCheck?.checked && isGeminiAvailable());
 
     try {
-      if (useGeminiOcr) {
-        statusLabel.textContent = "🧠 Membaca gambar dengan Gemini Vision OCR (auto bahasa)...";
-        percentLabel.textContent = "40%";
-        progressFill.style.width = "40%";
-        try {
-          const gCfg = getGeminiPayload();
-          const fd = new FormData();
-          fd.append("file", currentFile);
-          fd.append("language", "auto");
-          fd.append("gemini_tier", gCfg.gemini_tier);
-          if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
-          const res = await fetch("/api/ocr/gemini", { method: "POST", body: fd });
-          if (!res.ok) throw new Error(await parseErrorResponse(res));
-          const data = await res.json();
-          percentLabel.textContent = "100%";
-          progressFill.style.width = "100%";
-          statusLabel.textContent = "Gemini Vision OCR selesai!";
+      let combinedText = "";
+      let lastRes = null;
 
-          outputArea.value = data.text || "(Tidak ada teks terbaca dari gambar ini.)";
-          const finalWords = data.word_count || 0;
-          const langBadge = data.language_label ? ` • 🌐 ${data.language_label}` : "";
-          resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • ✨ Gemini Vision OCR (${data.model || "gemini"})${langBadge}`;
-          outputArea.setAttribute("dir", "auto");
-          $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
-          resultWrap.classList.remove("hidden");
-          showToast(`Teks dibaca akurat oleh Gemini Vision (${data.model})!`, "success");
-          return;
-        } catch (gErr) {
-          statusLabel.textContent = "Gemini sibuk — beralih otomatis ke Tesseract OCR...";
+      if (currentPdfDoc) {
+        const total = currentPdfDoc.numPages;
+        const pageList = pdfAllCheck.checked
+          ? Array.from({ length: Math.min(total, 10) }, (_, i) => i + 1)
+          : [Number(pdfPageSelect.value) || 1];
+        const parts = [];
+        for (let i = 0; i < pageList.length; i++) {
+          const p = pageList[i];
+          const tag = pageList.length > 1 ? ` (hal. ${p}/${pageList.length})` : ` (hal. ${p})`;
+          statusLabel.textContent = `📄 Merender halaman PDF ${p}...`;
+          const pageImg = await renderPdfPageToImageFile(currentPdfDoc, p, 2.1);
+          lastRes = await ocrSingleImage(pageImg, tag);
+          const pageTxt = lastRes.text || "(Tidak ada teks terbaca pada halaman ini)";
+          parts.push(pageList.length > 1 ? `--- Halaman ${p} ---\n${pageTxt}` : pageTxt);
         }
+        combinedText = parts.join("\n\n");
+      } else {
+        lastRes = await ocrSingleImage(currentFile);
+        combinedText = lastRes.text;
       }
 
-      statusLabel.textContent = "Memuat engine OCR multi-bahasa (Tesseract.js)...";
-      percentLabel.textContent = "5%";
-      progressFill.style.width = "5%";
+      const hasArabic = /[\u0600-\u06FF]/.test(combinedText);
+      outputArea.value = combinedText || "(Tidak ada teks terbaca — coba ubah Mode Tata Letak atau matikan filter noise.)";
 
-      const Tesseract = await loadTesseractJs();
-      const lang = "ind+eng+ara";
-      const psm = psmSelect.value || "3";
-      const useBest = bestModelCheck.checked;
-      const sourceInput = await preprocessImageForOcr(currentFile, enhanceCheck.checked);
-
-      const statusMap = {
-        "loading tesseract core": "Memuat mesin OCR...",
-        "initializing tesseract": "Menginisialisasi OCR...",
-        "loading language traineddata": `Mengunduh kamus ${useBest ? "HD " : ""}(${lang})...`,
-        "initializing api": "Menyiapkan pembacaan...",
-        "recognizing text": "Memindai kata pada gambar...",
-      };
-
-      const workerOpts = {
-        logger: (m) => {
-          if (m.status) {
-            statusLabel.textContent = statusMap[m.status] || m.status;
-          }
-          if (typeof m.progress === "number") {
-            const pct = Math.max(5, Math.min(100, Math.round(m.progress * 100)));
-            percentLabel.textContent = `${pct}%`;
-            progressFill.style.width = `${pct}%`;
-          }
-        },
-      };
-      if (useBest) {
-        workerOpts.langPath = "https://tessdata.projectnaptha.com/4.0.0_best";
-      }
-
-      const worker = await Tesseract.createWorker(lang, 1, workerOpts);
-      let result;
-      try {
-        await worker.setParameters({
-          tessedit_pageseg_mode: psm,
-          preserve_interword_spaces: "1",
-        });
-        result = await worker.recognize(sourceInput);
-      } finally {
-        await worker.terminate();
-      }
-
-      const cleaned = extractCleanOcrText(result.data, filterNoiseCheck.checked);
-      const text = cleaned.text;
-      const conf = cleaned.avgConfidence;
-      const hasArabic = /[\u0600-\u06FF]/.test(text);
-
-      outputArea.value = text || "(Tidak ada teks terbaca dari gambar ini — coba ubah Mode Tata Letak atau matikan filter noise.)";
-
-      // Auto-optimize Arabic punctuation & spacing if Arabic text was detected
-      if (hasArabic) {
+      if (hasArabic && !lastRes?.engine) {
         statusLabel.textContent = "Mengoptimalkan tanda baca & teks Arab...";
         await optimizeOcrArabic();
       }
 
       const finalWords = outputArea.value.trim() ? outputArea.value.trim().split(/\s+/).length : 0;
-      const noiseNote = cleaned.removedNoise > 0 ? ` • ${cleaned.removedNoise} noise grafis dibuang` : "";
-      resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • Akurasi OCR: ~${conf}%${noiseNote}${hasArabic ? " • Arab Dioptimalkan" : ""}`;
+      if (lastRes?.engine) {
+        resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • ${lastRes.engine}${lastRes.langBadge}`;
+      } else {
+        const noiseNote = lastRes?.removedNoise > 0 ? ` • ${lastRes.removedNoise} noise grafis dibuang` : "";
+        resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • Akurasi OCR: ~${lastRes?.conf ?? 0}%${noiseNote}${hasArabic ? " • Arab Dioptimalkan" : ""}`;
+      }
       outputArea.setAttribute("dir", "auto");
       $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
       resultWrap.classList.remove("hidden");
-      showToast("Teks dari gambar berhasil diambil dengan bersih!", "success");
+      showToast("Teks berhasil diambil dengan bersih!", "success");
     } catch (err) {
-      showToast(err.message || "Gagal membaca teks dari gambar.", "error");
+      showToast(err.message || "Gagal membaca teks.", "error");
     } finally {
       isRunning = false;
       runBtn.disabled = !currentFile;

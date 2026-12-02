@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.9.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -445,11 +445,12 @@
 
           <div class="card">
             <div id="ocrDropzone" class="dropzone ocr-dropzone" tabindex="0">
-              <input id="ocrFileInput" type="file" accept="image/*" hidden />
+              <input id="ocrFileInput" type="file" accept="image/*,application/pdf,.pdf" hidden />
+              <input id="ocrCameraInput" type="file" accept="image/*" capture="environment" hidden />
               <div id="ocrPlaceholder">
                 <div class="dropzone-icon">📋</div>
-                <div class="dropzone-title">Klik pilih file, seret gambar, atau langsung tekan <strong>Ctrl + V</strong> untuk paste gambar</div>
-                <div class="dropzone-sub">Mendukung Screenshot (Win+Shift+S), Copy Image dari browser/PDF/WhatsApp, JPG, PNG, WebP</div>
+                <div class="dropzone-title">Klik pilih file, scan kamera, atau tekan <strong>Ctrl + V</strong> untuk paste gambar</div>
+                <div class="dropzone-sub">Mendukung Foto Kamera, Gambar (JPG, PNG, WebP), Dokumen PDF, &amp; Screenshot (Win+Shift+S)</div>
               </div>
               <div id="ocrPreviewWrap" class="ocr-preview-inner hidden">
                 <img id="ocrPreviewImg" alt="Preview gambar OCR" />
@@ -457,10 +458,20 @@
               </div>
             </div>
 
+            <div id="ocrPdfBar" class="ocr-pdf-bar hidden">
+              <label class="small" for="ocrPdfPageSelect">📄 Halaman PDF:</label>
+              <select id="ocrPdfPageSelect" class="input ocr-pdf-select"></select>
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrPdfAllCheck" type="checkbox" />
+                <span>Pindai semua halaman (maks. 10)</span>
+              </label>
+            </div>
+
             <div class="ocr-controls-row">
-              <button id="ocrPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Gambar dari Clipboard</button>
-              <button id="ocrChooseBtn" type="button" class="btn btn-ghost btn-sm">📂 Ganti File</button>
-              <button id="ocrClearImgBtn" type="button" class="btn btn-ghost btn-sm hidden">✕ Hapus Gambar</button>
+              <button id="ocrCameraBtn" type="button" class="btn btn-primary btn-sm">📷 Scan Kamera</button>
+              <button id="ocrPasteBtn" type="button" class="btn btn-secondary btn-sm">📋 Paste Clipboard</button>
+              <button id="ocrChooseBtn" type="button" class="btn btn-ghost btn-sm">📂 Pilih File / PDF</button>
+              <button id="ocrClearImgBtn" type="button" class="btn btn-ghost btn-sm hidden">✕ Hapus</button>
             </div>
 
             <div class="form-group" style="margin-top: 14px;">
@@ -1580,6 +1591,26 @@
     </div>
   </div>
 
+  <!-- OCR Live Camera Modal (desktop/webcam fallback) -->
+  <div id="ocrCamModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ocrCamModalTitle">
+    <div class="modal-card">
+      <div class="modal-head" style="margin-bottom: 12px;">
+        <div style="min-width: 0; flex: 1 1 auto;">
+          <h3 id="ocrCamModalTitle" style="margin-bottom: 2px;">📷 Scan Dokumen dengan Kamera</h3>
+          <p class="muted tiny">Arahkan kamera ke catatan, buku, atau papan tulis lalu ambil foto.</p>
+        </div>
+        <button id="ocrCamCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+      <div class="ocr-cam-stage">
+        <video id="ocrCamVideo" autoplay playsinline muted></video>
+      </div>
+      <div class="gemini-primary-btns" style="margin-top: 12px;">
+        <button id="ocrCamSwitchBtn" type="button" class="btn btn-secondary">🔄 Ganti Kamera</button>
+        <button id="ocrCamCaptureBtn" type="button" class="btn btn-primary">📸 Ambil Foto</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Mobile bottom navigation (phones only): thumb-friendly, auto-hides when scrolling down -->
   <nav id="mobileBottomNav" class="bottom-nav" aria-label="Navigasi cepat">
     <button type="button" class="bn-item active" data-bn="home"><span class="bn-ico">🏠</span><span>Beranda</span></button>
@@ -1598,7 +1629,7 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=2.9.0"></script>
-  <script src="/static/app.js?v=2.9.0"></script>
+  <script src="/static/preview.js?v=3.0.0"></script>
+  <script src="/static/app.js?v=3.0.0"></script>
 </body>
 </html>
