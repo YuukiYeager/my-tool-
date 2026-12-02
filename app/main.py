@@ -397,6 +397,9 @@ def api_photo_download_zip(req: PhotoZipRequest) -> Response:
 async def api_transcribe_audio(
     file: UploadFile = File(...),
     language: str = Form("id-ID"),
+    boost_audio: bool = Form(True),
+    timestamp_offset: int = Form(0),
+    include_timestamps: bool = Form(True),
 ) -> dict:
     content = await file.read()
     try:
@@ -405,6 +408,10 @@ async def api_transcribe_audio(
             content,
             file.filename or "recording.wav",
             language,
+            22,
+            boost_audio,
+            timestamp_offset,
+            include_timestamps,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

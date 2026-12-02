@@ -756,6 +756,25 @@
               </div>
             </div>
 
+            <div class="two-col-tight" style="margin-top: 12px;">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="recModeSelect">Mode Transkrip</label>
+                <select id="recModeSelect" class="input">
+                  <option value="live">⚡ Live Instan (Auto-Refresh Anti-Lag — Cepat)</option>
+                  <option value="boosted">🔊 Suara Pelan / Kelas Jauh (Boost Ganda per 15 dtk)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="recBoostSelect">Penguat Suara Mikrofon (Vocal Boost)</label>
+                <select id="recBoostSelect" class="input">
+                  <option value="1.5">1.5x — Suara Normal / Dekat Mic</option>
+                  <option value="3.0" selected>3.0x — Kelas Standar (Rekomendasi)</option>
+                  <option value="5.0">5.0x — Suara Pelan / Duduk di Belakang</option>
+                  <option value="7.0">7.0x — Sangat Pelan / Ruangan Besar</option>
+                </select>
+              </div>
+            </div>
+
             <div class="rec-studio">
               <div class="rec-status-row">
                 <div id="recStatusPill" class="rec-pill">
@@ -808,7 +827,7 @@
 
             <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Ucapan dosen akan langsung muncul otomatis di sini saat Anda klik 'Mulai Rekam & Transkrip' (Anda juga bisa mengeditnya langsung)..."></textarea>
             <div id="recBrowserHint" class="muted tiny" style="margin-top: 8px;">
-              💡 Transkrip <em>real-time</em> terbaik di <strong>Chrome / Edge / Android Chrome</strong> (gratis &amp; tanpa batas durasi). Jika memakai Firefox/browser lain, audio tetap terekam lalu klik <strong>"🤖 Transkrip Ulang via Server"</strong>.
+              💡 <strong>Tips Akurasi Maksimal:</strong> Mode <em>Live Instan</em> kini otomatis me-refresh mesin tiap ±38 detik agar tidak melambat saat kuliah panjang. Jika dosen duduk jauh / bersuara sangat pelan, pindah ke mode <strong>"🔊 Suara Pelan / Kelas Jauh"</strong> + Penguat <strong>5.0x–7.0x</strong> agar suara pelan tetap terangkat &amp; terbaca jelas!
             </div>
           </div>
 

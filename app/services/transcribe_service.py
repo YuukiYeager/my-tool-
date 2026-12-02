@@ -1,8 +1,10 @@
-"""Audio file transcription service (converts MP3/M4A/WAV/WebM/OGG via FFmpeg and transcribes in chunks)."""
+"""Audio file transcription service with FFmpeg vocal amplification, denoising, and smart chunking."""
 
 from __future__ import annotations
 
+import math
 import shutil
+import struct
 import subprocess
 import tempfile
 import wave
@@ -11,6 +13,7 @@ from pathlib import Path
 import speech_recognition as sr
 
 from app.services.media_service import get_ffmpeg_path
+from app.services.pdf_service import clean_arabic_text
 
 SUPPORTED_LANGUAGES = {
     "id-ID": "Bahasa Indonesia",
@@ -18,6 +21,13 @@ SUPPORTED_LANGUAGES = {
     "ar-SA": "Bahasa Arab (العربية)",
     "ms-MY": "Bahasa Melayu",
 }
+
+VOCAL_BOOST_FILTERS = [
+    # Primary: cut AC rumble & hiss, denoise gently, dynamically boost quiet voices up to 35x
+    "highpass=f=85,lowpass=f=7500,afftdn=nf=-45:nr=12,dynaudnorm=f=150:g=11:p=0.92:m=35",
+    # Fallback for FFmpeg builds without afftdn
+    "highpass=f=85,lowpass=f=7500,dynaudnorm=f=150:g=11:p=0.92:m=35",
+]
 
 
 def _format_ts(seconds: int) -> str:
@@ -28,11 +38,35 @@ def _format_ts(seconds: int) -> str:
     return f"{m:02d}:{s:02d}"
 
 
-def _convert_to_pcm_wav(src_path: Path, dst_wav: Path) -> None:
-    """Convert any audio format (mp3, m4a, ogg, webm, wav) into 16kHz mono 16-bit PCM WAV."""
-    # If already a valid 16-bit PCM WAV, we can still normalize via ffmpeg if available
+def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True) -> bool:
+    """Convert audio to 16kHz mono PCM WAV with optional vocal boost & noise reduction.
+
+    Returns True if vocal boost filter was applied.
+    """
     ffmpeg_exe = get_ffmpeg_path()
     if ffmpeg_exe:
+        if boost_audio:
+            for af in VOCAL_BOOST_FILTERS:
+                cmd = [
+                    ffmpeg_exe,
+                    "-y",
+                    "-i",
+                    str(src_path),
+                    "-af",
+                    af,
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-sample_fmt",
+                    "s16",
+                    str(dst_wav),
+                ]
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+                if proc.returncode == 0 and dst_wav.exists() and dst_wav.stat().st_size > 44:
+                    return True
+
+        # Plain conversion fallback
         cmd = [
             ffmpeg_exe,
             "-y",
@@ -48,14 +82,14 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path) -> None:
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if proc.returncode == 0 and dst_wav.exists() and dst_wav.stat().st_size > 44:
-            return
+            return False
 
-    # Fallback: if file is already WAV and readable by Python's wave module
+    # Fallback: if file is already WAV readable by Python's wave module
     if src_path.suffix.lower() == ".wav":
         try:
             with wave.open(str(src_path), "rb"):
                 shutil.copyfile(src_path, dst_wav)
-                return
+                return False
         except Exception:
             pass
 
@@ -65,13 +99,26 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path) -> None:
     )
 
 
+def _audio_rms(raw_pcm: bytes) -> float:
+    """Compute RMS amplitude of 16-bit mono PCM bytes to skip dead-silent chunks."""
+    count = len(raw_pcm) // 2
+    if count == 0:
+        return 0.0
+    samples = struct.unpack(f"<{count}h", raw_pcm[: count * 2])
+    mean_sq = sum(s * s for s in samples) / count
+    return math.sqrt(mean_sq)
+
+
 def transcribe_audio_file(
     audio_bytes: bytes,
     filename: str = "recording.wav",
     language: str = "id-ID",
-    chunk_seconds: int = 40,
+    chunk_seconds: int = 22,
+    boost_audio: bool = True,
+    timestamp_offset: int = 0,
+    include_timestamps: bool = True,
 ) -> dict:
-    """Transcribe an uploaded lecture audio file into timestamped text segments."""
+    """Transcribe an uploaded or live-recorded audio clip into clean text segments."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 50 * 1024 * 1024:
@@ -86,7 +133,7 @@ def transcribe_audio_file(
         src_path.write_bytes(audio_bytes)
 
         wav_path = tmp_dir / "normalized.wav"
-        _convert_to_pcm_wav(src_path, wav_path)
+        boost_applied = _convert_to_pcm_wav(src_path, wav_path, boost_audio=boost_audio)
 
         with wave.open(str(wav_path), "rb") as wf:
             frames = wf.getnframes()
@@ -100,27 +147,39 @@ def transcribe_audio_file(
         segments: list[dict] = []
         transcript_lines: list[str] = []
 
-        # Cap chunks to keep serverless/cloud requests responsive (~20 min max per file)
-        max_chunks = 30
+        # Shorter 22s chunks prevent Google STT degradation on long lectures (~22 min cap per upload)
+        max_chunks = 60
         offset = 0.0
         chunk_idx = 0
 
         with sr.AudioFile(str(wav_path)) as source:
             while offset < total_duration and chunk_idx < max_chunks:
                 dur = min(float(chunk_seconds), total_duration - offset)
-                if dur < 0.3:
+                if dur < 0.35:
                     break
                 audio_data = recognizer.record(source, duration=dur)
-                start_ts = _format_ts(int(offset))
-                end_ts = _format_ts(int(offset + dur))
+
+                # Skip completely dead-silent chunks quickly
+                if _audio_rms(audio_data.get_raw_data(convert_rate=16000, convert_width=2)) < 45.0:
+                    offset += dur
+                    chunk_idx += 1
+                    continue
+
+                abs_start = int(timestamp_offset + offset)
+                abs_end = int(timestamp_offset + offset + dur)
+                start_ts = _format_ts(abs_start)
+                end_ts = _format_ts(abs_end)
+
                 try:
                     text = recognizer.recognize_google(audio_data, language=lang)
                     text = (text or "").strip()
+                    if text and lang.startswith("ar"):
+                        text = clean_arabic_text(text)
                     if text:
                         segments.append({"start": start_ts, "end": end_ts, "text": text})
-                        transcript_lines.append(f"[{start_ts}] {text}")
+                        line = f"[{start_ts}] {text}" if include_timestamps else text
+                        transcript_lines.append(line)
                 except sr.UnknownValueError:
-                    # Silence or unclear segment — skip cleanly
                     pass
                 except sr.RequestError as exc:
                     raise ValueError(
@@ -136,6 +195,7 @@ def transcribe_audio_file(
             "language": lang,
             "duration_seconds": round(total_duration, 1),
             "duration_string": _format_ts(int(total_duration)),
+            "boost_applied": boost_applied,
             "word_count": words,
             "segment_count": len(segments),
             "segments": segments,
