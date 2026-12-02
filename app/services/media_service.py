@@ -322,19 +322,19 @@ def _build_attempt_strategies(
 
     if _is_youtube_url(url):
         if has_cookie:
-            # When cookies are explicitly configured (e.g. server secret on cloud hosting
-            # or user-uploaded cookies.txt), try PO-token-free tv_samsung FIRST so cloud
-            # servers (0.1 CPU) don't waste 40s on cookieless attempts that IP-block anyway!
+            # When the user explicitly provides their own cookies, try standard authenticated
+            # clients (default, web_safari HLS, tv_samsung, mweb) before cookieless fallback.
             return [
-                (True, ["tv_samsung"]),   # Supports cookies WITHOUT PO Token (up to 4K)
-                (False, ["visionos"]),    # Fast cookieless JS-free fallback (up to 4K)
-                (True, ["mweb"]),         # Mobile web with cookies
-                (False, None),            # Default + JS runtime
+                (True, None),             # Standard authenticated yt-dlp default
+                (True, ["web_safari"]),   # Authenticated HLS streams
+                (True, ["tv_samsung"]),   # Authenticated TV client
+                (True, ["mweb"]),         # Authenticated mobile web
+                (False, ["visionos"]),    # Fast cookieless fallback
             ]
-        # Cookieless: try fast JS-free PO-token-free clients first, then default + JS runtime
+        # Cookieless: try fast JS-free clients first, then default + JS runtime
         return [
-            (False, ["visionos"]),        # Zero-JS, zero-PO-token, up to 4K (fast on 0.1 CPU!)
-            (False, ["ios_producer"]),    # Zero-JS, zero-PO-token, up to 1080p
+            (False, ["visionos"]),        # Zero-JS, up to 4K
+            (False, ["ios_producer"]),    # Zero-JS, up to 1080p
             (False, None),                # Default + Deno/Node
         ]
 
@@ -480,6 +480,7 @@ def inspect_media(
                 yt_clients=yt_clients,
             )
             opts["skip_download"] = True
+            opts["format"] = "bv*+ba/b"
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     info = ydl.extract_info(valid_url, download=False)
