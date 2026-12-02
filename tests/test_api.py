@@ -456,3 +456,97 @@ def test_transcribe_parallel_preserves_chronological_order(monkeypatch) -> None:
     )
     assert result["segment_count"] == 2
     assert result["full_text"] == "Kalimat bagian 1\nKalimat bagian 2"
+
+
+def test_writing_summarize_endpoint() -> None:
+    article = (
+        "Perkembangan teknologi pembelajaran digital telah mengubah cara mahasiswa mengakses materi kuliah. "
+        "Penelitian pada 120 mahasiswa menunjukkan bahwa catatan terstruktur meningkatkan daya ingat hingga 38 persen. "
+        "Selain itu, metode belajar aktif seperti merangkum sendiri membantu mengurangi stres menjelang ujian akhir. "
+        "Namun tantangan terbesar mahasiswa adalah distraksi notifikasi media sosial setiap beberapa menit. "
+        "Oleh karena itu, teknik Pomodoro sangat direkomendasikan untuk menjaga fokus belajar harian. "
+        "Kesimpulannya, kombinasi catatan ringkas dan disiplin waktu adalah kunci utama prestasi akademik."
+    )
+    res = _request(
+        "POST",
+        "/api/writing/summarize",
+        json={"text": article, "length": "short", "style": "bullets"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["language"] == "id"
+    assert body["engine"] == "builtin"
+    assert body["stats"]["summary_words"] < body["stats"]["original_words"]
+    assert body["stats"]["reduction_percent"] > 20.0
+    assert len(body["keywords"]) >= 3
+    assert "• " in body["summary"]
+
+    # Reject too-short text cleanly with HTTP 400
+    res_short = _request("POST", "/api/writing/summarize", json={"text": "Terlalu pendek."})
+    assert res_short.status_code == 400
+
+
+def test_writing_paraphrase_preserves_citations_and_quotes() -> None:
+    sample = (
+        'Karena penggunaan media sosial sangat banyak di kalangan mahasiswa, hal ini memiliki pengaruh yang besar '
+        'terhadap cara belajar mereka (Sugiyono, 2022). Selain itu, mahasiswa bisa menggunakan internet untuk '
+        '"mencari referensi ilmiah" dengan cepat. Oleh karena itu, sangat penting untuk mengatur waktu belajar.'
+    )
+    res1 = _request(
+        "POST",
+        "/api/writing/paraphrase",
+        json={"text": sample, "mode": "academic", "strength": "medium", "variation": 0},
+    )
+    assert res1.status_code == 200
+    b1 = res1.json()
+    assert "(Sugiyono, 2022)" in b1["paraphrased"]
+    assert '"mencari referensi ilmiah"' in b1["paraphrased"]
+    assert b1["stats"]["change_percent"] > 15.0
+    assert len(b1["diff_segments"]) > 0
+
+    res2 = _request(
+        "POST",
+        "/api/writing/paraphrase",
+        json={"text": sample, "mode": "academic", "strength": "medium", "variation": 1},
+    )
+    assert res2.status_code == 200
+    assert res2.json()["paraphrased"] != b1["paraphrased"]
+
+
+def test_writing_ai_detector_distinguishes_ai_vs_human() -> None:
+    ai_essay = (
+        "Dalam era digital saat ini, tidak dapat dipungkiri bahwa kecerdasan buatan memainkan peran yang sangat penting "
+        "dalam berbagai aspek kehidupan manusia. Selain itu, teknologi ini memberikan dampak yang signifikan terhadap "
+        "dunia pendidikan tinggi secara komprehensif. Di satu sisi, mahasiswa dapat mengakses informasi secara optimal "
+        "dan meningkatkan produktivitas belajar secara efektif dan efisien. Di sisi lain, muncul tantangan dan peluang "
+        "baru terkait etika akademik. Oleh karena itu, penting bagi perguruan tinggi untuk menerapkan langkah strategis "
+        "yang berkelanjutan guna menavigasi kompleksitas transformasi digital ini. Kesimpulannya, sinergi antara "
+        "pendidik dan teknologi menjadi kunci utama."
+    )
+    human_story = (
+        "Minggu lalu waktu aku ngerjain tugas akhir bareng teman di perpustakaan kampus, kami sempat bingung soal data "
+        "responden yang ternyata banyak kosongnya. Awalnya aku kira kuesionernya rusak, eh pas dicek ulang, Google "
+        "Form-nya lupa dicentang wajib isi di nomor 7 sampai 12! Ya sudah, akhirnya kami keliling lagi ke kantin buat "
+        "cari 18 mahasiswa tambahan. Capek sih, jujur, apalagi hujan deras banget sore itu. Untungnya dosen pembimbing "
+        "mau kasih perpanjangan dua hari sebelum presentasi hari Jumat."
+    )
+
+    res_ai = _request("POST", "/api/writing/ai-check", json={"text": ai_essay})
+    assert res_ai.status_code == 200
+    b_ai = res_ai.json()
+    assert b_ai["ai_probability"] >= 70
+    assert b_ai["verdict_level"] == "ai"
+    assert len(b_ai["indicators"]) == 5
+    assert len(b_ai["sentences"]) >= 5
+    assert len(b_ai["matched_phrases"]) >= 3
+
+    res_human = _request("POST", "/api/writing/ai-check", json={"text": human_story})
+    assert res_human.status_code == 200
+    b_hum = res_human.json()
+    assert b_hum["ai_probability"] <= 35
+    assert b_hum["verdict_level"] == "human"
+    assert b_hum["human_probability"] == 100 - b_hum["ai_probability"]
+
+    # Reject too-short text cleanly with HTTP 400
+    res_tiny = _request("POST", "/api/writing/ai-check", json={"text": "Halo ini pendek sekali."})
+    assert res_tiny.status_code == 400

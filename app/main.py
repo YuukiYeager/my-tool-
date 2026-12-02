@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from urllib.parse import quote
@@ -33,6 +34,7 @@ from app.services.pdf_service import (
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
 from app.services.transcribe_service import compress_audio_file, transcribe_audio_file
+from app.services.writing_service import detect_ai_text, paraphrase_text, summarize_text
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -108,11 +110,12 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyTool — Student Utility Hub",
-        "version": "1.3.0",
+        "version": "1.4.0",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": has_deno(),
         "js_runtimes": js_runtimes,
         "server_cookies_configured": has_server_cookies(),
+        "gemini_configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
     }
 
 
@@ -448,3 +451,66 @@ async def api_audio_compress(
             "X-Enhanced": "1" if stats.get("enhanced") else "0",
         },
     )
+
+
+class SummarizeRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200000)
+    length: str = Field(default="medium")
+    style: str = Field(default="bullets")
+    language: str = Field(default="auto")
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None, max_length=200)
+
+
+class ParaphraseRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200000)
+    mode: str = Field(default="academic")
+    strength: str = Field(default="medium")
+    language: str = Field(default="auto")
+    variation: int = Field(default=0, ge=0, le=999)
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None, max_length=200)
+
+
+class AiCheckRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200000)
+    language: str = Field(default="auto")
+
+
+@app.post("/api/writing/summarize")
+def api_writing_summarize(req: SummarizeRequest) -> dict:
+    try:
+        return summarize_text(
+            text=req.text,
+            length=req.length,
+            style=req.style,
+            language=req.language,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/writing/paraphrase")
+def api_writing_paraphrase(req: ParaphraseRequest) -> dict:
+    try:
+        return paraphrase_text(
+            text=req.text,
+            mode=req.mode,
+            strength=req.strength,
+            language=req.language,
+            variation=req.variation,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/writing/ai-check")
+def api_writing_ai_check(req: AiCheckRequest) -> dict:
+    try:
+        return detect_ai_text(text=req.text, language=req.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

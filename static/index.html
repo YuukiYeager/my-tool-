@@ -67,6 +67,22 @@
         </div>
 
         <div class="nav-group">
+          <div class="nav-label">Tulis &amp; Analisis Teks</div>
+          <button class="nav-item" data-tool="writing-studio" data-subtab="summarize">
+            <span class="nav-icon">📝</span><span>Ringkas Teks</span>
+          </button>
+          <button class="nav-item" data-tool="writing-studio" data-subtab="paraphrase">
+            <span class="nav-icon">🔄</span><span>Parafrase Teks</span>
+          </button>
+          <button class="nav-item" data-tool="writing-studio" data-subtab="ai-check">
+            <span class="nav-icon">🕵️</span><span>Cek AI (Detektor)</span>
+          </button>
+          <button class="nav-item" data-tool="text-tools">
+            <span class="nav-icon">✍️</span><span>Penghitung Kata &amp; Teks</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
           <div class="nav-label">Produktivitas Kuliah</div>
           <button class="nav-item" data-tool="lecture-recorder">
             <span class="nav-icon">🎙️</span><span>Rekam &amp; Transkrip Kuliah</span>
@@ -79,9 +95,6 @@
           </button>
           <button class="nav-item" data-tool="pomodoro">
             <span class="nav-icon">⏱️</span><span>Pomodoro &amp; Tugas</span>
-          </button>
-          <button class="nav-item" data-tool="text-tools">
-            <span class="nav-icon">✍️</span><span>Penghitung Kata &amp; Teks</span>
           </button>
         </div>
       </nav>
@@ -118,18 +131,34 @@
             <h2>Semua alat harian kuliah, dalam satu tempat yang cepat &amp; privat.</h2>
             <p>Gabung atau perkecil PDF tugas, unduh video referensi dari YouTube/Instagram/TikTok, susun daftar pustaka, hitung IPK, hingga fokus belajar dengan Pomodoro — langsung dari browser lokal Anda.</p>
             <div class="hero-actions">
-              <button class="btn btn-primary" data-jump="pdf-merge">📑 Gabung PDF</button>
-              <button class="btn btn-secondary" data-jump="pdf-compress">🗜️ Kompres PDF</button>
+              <button class="btn btn-primary" data-jump="writing-studio" data-subtab="summarize">📝 Ringkas &amp; Parafrase</button>
+              <button class="btn btn-secondary" data-jump="writing-studio" data-subtab="ai-check">🕵️ Cek AI</button>
+              <button class="btn btn-secondary" data-jump="pdf-merge">📑 Gabung PDF</button>
               <button class="btn btn-secondary" data-jump="media-downloader">🎬 Download Video</button>
             </div>
           </div>
 
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">14 alat siap pakai</span>
+            <span id="toolCountLabel" class="muted">17 alat siap pakai</span>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
+            <article class="tool-card" data-jump="writing-studio" data-subtab="summarize" data-keywords="ringkas ringkasan rangkum summarize summary inti teks materi jurnal makalah catatan kuliah">
+              <div class="tool-card-icon accent-indigo">📝</div>
+              <h4>Ringkas Teks</h4>
+              <p>Rangkum artikel, materi kuliah, atau jurnal panjang jadi poin inti + kata kunci penting secara instan.</p>
+            </article>
+            <article class="tool-card" data-jump="writing-studio" data-subtab="paraphrase" data-keywords="parafrase pharafrase paraphrase tulis ulang ubah kalimat skripsi makalah akademik natural">
+              <div class="tool-card-icon accent-purple">🔄</div>
+              <h4>Parafrase Teks</h4>
+              <p>Tulis ulang kalimat dengan gaya Akademik, Standar, Ringkas, atau Santai lengkap dengan sorotan perubahan.</p>
+            </article>
+            <article class="tool-card" data-jump="writing-studio" data-subtab="ai-check" data-keywords="cek ai detector detektor chatgpt gpt tulisan manusia humanizer originalitas esai skripsi">
+              <div class="tool-card-icon accent-rose">🕵️</div>
+              <h4>Cek AI (Detektor Tulisan)</h4>
+              <p>Analisis apakah sebuah teks terindikasi buatan AI atau tulisan manusia lengkap dengan sorotan per kalimat.</p>
+            </article>
             <article class="tool-card" data-jump="pdf-merge" data-keywords="pdf merge gabung dokumen tugas makalah">
               <div class="tool-card-icon accent-blue">📑</div>
               <h4>Gabung PDF</h4>
@@ -813,6 +842,7 @@
                 <button id="recCopyBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
                 <button id="recDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
                 <button id="recDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
+                <button id="recSendToSummaryBtn" type="button" class="btn btn-secondary btn-sm">📝 Ringkas</button>
                 <button id="recSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Rapikan Teks</button>
                 <button id="recClearBtn" type="button" class="btn btn-ghost btn-sm">Hapus</button>
               </div>
@@ -1106,6 +1136,9 @@
               <button class="btn btn-secondary btn-sm" data-text-op="title">Title Case</button>
               <button class="btn btn-secondary btn-sm" data-text-op="upper">UPPERCASE</button>
               <button class="btn btn-secondary btn-sm" data-text-op="lower">lowercase</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="send-summarize">📝 Ringkas</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="send-paraphrase">🔄 Parafrase</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="send-aicheck">🕵️ Cek AI</button>
               <button class="btn btn-ghost btn-sm" data-text-op="copy">📋 Salin</button>
               <button class="btn btn-ghost btn-sm" data-text-op="clear">Hapus</button>
             </div>
@@ -1116,6 +1149,308 @@
               <button type="button" class="mini-btn text-dir-btn" data-text-dir="rtl">RTL (Kanan → Kiri)</button>
             </div>
             <textarea id="textToolArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel teks esai, abstrak, teks Arab, atau hasil copy-paste dari PDF di sini..."></textarea>
+          </div>
+        </section>
+
+        <!-- 12. WRITING STUDIO: SUMMARIZER, PARAPHRASER & AI DETECTOR -->
+        <section id="panel-writing-studio" class="tool-panel">
+          <div class="panel-header writing-header-row">
+            <div>
+              <h2 id="writingMainTitle">📝 Ringkas Teks (Summarizer)</h2>
+              <p id="writingMainSub" class="muted">Rangkum artikel, catatan kuliah, atau jurnal panjang jadi poin penting &amp; kata kunci secara instan tanpa batas.</p>
+            </div>
+            <div class="writing-tabs" role="tablist" aria-label="Pilih fitur tulis">
+              <button type="button" class="writing-tab active" data-wtab="summarize" role="tab" aria-selected="true">📝 Ringkas</button>
+              <button type="button" class="writing-tab" data-wtab="paraphrase" role="tab" aria-selected="false">🔄 Parafrase</button>
+              <button type="button" class="writing-tab" data-wtab="ai-check" role="tab" aria-selected="false">🕵️ Cek AI</button>
+            </div>
+          </div>
+
+          <!-- Optional Gemini AI Engine Bar (works 100% free & offline by default!) -->
+          <details id="writingGeminiDetails" class="cookie-box writing-engine-box">
+            <summary class="small" style="cursor: pointer; font-weight: 600;">
+              ⚡ Mesin Pemroses: <span id="writingEngineBadge" class="badge badge-muted">Built-in Gratis &amp; Instan</span>
+              <span class="muted tiny" style="font-weight: 400; margin-left: 6px;">(Opsional: klik untuk aktifkan mode Gemini AI)</span>
+            </summary>
+            <div class="writing-gemini-body">
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="writingUseGeminiCheck" type="checkbox" />
+                <span>Gunakan <strong>Gemini AI</strong> untuk ringkasan &amp; parafrase lebih mendalam (opsional)</span>
+              </label>
+              <div class="writing-gemini-row">
+                <input id="writingGeminiKeyInput" type="password" class="input" placeholder="Opsional: Tempel Gemini API Key (dari aistudio.google.com) — tersimpan hanya di browser Anda" autocomplete="off" />
+                <button id="writingSaveKeyBtn" type="button" class="btn btn-secondary btn-sm">💾 Simpan</button>
+                <button id="writingClearKeyBtn" type="button" class="btn btn-ghost btn-sm">Hapus</button>
+              </div>
+              <p class="muted tiny" style="margin: 0;">
+                💡 Biarkan kosong untuk memakai <strong>Mesin NLP Bawaan</strong> yang 100% gratis, cepat, privat, dan tidak memerlukan API key sama sekali.
+              </p>
+            </div>
+          </details>
+
+          <!-- TAB 1: SUMMARIZE -->
+          <div id="wtab-summarize" class="writing-subpanel active">
+            <div class="two-col">
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px;">
+                  <h3>📄 Teks yang Ingin Diringkas</h3>
+                  <div class="inline-btns">
+                    <button id="sumPasteBtn" type="button" class="mini-btn">📋 Tempel</button>
+                    <button id="sumSampleBtn" type="button" class="mini-btn">✨ Contoh</button>
+                    <button id="sumClearBtn" type="button" class="mini-btn danger">Hapus</button>
+                  </div>
+                </div>
+
+                <textarea id="sumInputArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel artikel, makalah, transkrip kuliah, atau materi panjang (Bahasa Indonesia, Inggris, atau Arab) di sini..."></textarea>
+
+                <div class="writing-meta-bar">
+                  <span id="sumInputMeta" class="muted tiny">0 kata • 0 kalimat</span>
+                  <span class="muted tiny">Min. 10 kata</span>
+                </div>
+
+                <div class="three-col" style="margin-top: 12px;">
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="sumLengthSelect">Panjang Ringkasan</label>
+                    <select id="sumLengthSelect" class="input">
+                      <option value="short">Sangat Singkat (~25%)</option>
+                      <option value="medium" selected>Seimbang (~40%)</option>
+                      <option value="detailed">Detail (~55%)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="sumStyleSelect">Format Hasil</label>
+                    <select id="sumStyleSelect" class="input">
+                      <option value="bullets" selected>Poin Bullet (•)</option>
+                      <option value="paragraph">Paragraf Ringkas</option>
+                      <option value="key_takeaways">Inti Utama + Poin</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="sumLangSelect">Bahasa</label>
+                    <select id="sumLangSelect" class="input">
+                      <option value="auto" selected>Auto Deteksi</option>
+                      <option value="id">Indonesia</option>
+                      <option value="en">English</option>
+                      <option value="ar">Bahasa Arab</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button id="sumRunBtn" type="button" class="btn btn-primary full">📝 Ringkas Teks Sekarang</button>
+              </div>
+
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                  <div>
+                    <h3 style="margin-bottom: 2px;">✨ Hasil Ringkasan</h3>
+                    <span id="sumOutputMeta" class="muted tiny">Belum ada hasil — klik Ringkas Teks di sebelah kiri</span>
+                  </div>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <button id="sumCopyBtn" type="button" class="mini-btn" disabled>📋 Salin</button>
+                    <button id="sumDownloadBtn" type="button" class="mini-btn" disabled>⬇️ .TXT</button>
+                    <button id="sumToParaBtn" type="button" class="mini-btn" disabled>🔄 Parafrase</button>
+                    <button id="sumToAiBtn" type="button" class="mini-btn" disabled>🕵️ Cek AI</button>
+                  </div>
+                </div>
+
+                <div id="sumStatsRow" class="writing-mini-stats hidden">
+                  <div class="writing-mini-stat">
+                    <span class="muted tiny">Penghematan</span>
+                    <strong id="sumStatSaved">0%</strong>
+                  </div>
+                  <div class="writing-mini-stat">
+                    <span class="muted tiny">Kata</span>
+                    <strong id="sumStatWords">0 → 0</strong>
+                  </div>
+                  <div class="writing-mini-stat">
+                    <span class="muted tiny">Waktu Baca</span>
+                    <strong id="sumStatTime">0d → 0d</strong>
+                  </div>
+                </div>
+
+                <textarea id="sumOutputArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Hasil ringkasan poin penting atau paragraf singkat akan muncul di sini..."></textarea>
+
+                <div id="sumKeywordsWrap" class="hidden" style="margin-top: 12px;">
+                  <div class="field-label" style="margin-bottom: 6px;">🏷️ Kata Kunci &amp; Istilah Penting</div>
+                  <div id="sumKeywordsList" class="keyword-chips"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: PARAPHRASE -->
+          <div id="wtab-paraphrase" class="writing-subpanel">
+            <div class="card" style="margin-bottom: 16px;">
+              <div class="para-controls-grid">
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="paraModeSelect">Gaya Bahasa</label>
+                  <select id="paraModeSelect" class="input">
+                    <option value="academic" selected>🎓 Akademik / Formal (Skripsi &amp; Makalah)</option>
+                    <option value="standard">💬 Standar / Natural</option>
+                    <option value="concise">✂️ Ringkas &amp; Padat</option>
+                    <option value="casual">😊 Santai / Presentasi</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="paraStrengthSelect">Tingkat Perubahan</label>
+                  <select id="paraStrengthSelect" class="input">
+                    <option value="light">Ringan (Aman &amp; Minimal)</option>
+                    <option value="medium" selected>Sedang (Rekomendasi)</option>
+                    <option value="strong">Kuat (Maksimal Unik)</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="paraLangSelect">Bahasa</label>
+                  <select id="paraLangSelect" class="input">
+                    <option value="auto" selected>Auto Deteksi</option>
+                    <option value="id">Indonesia</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+                <div class="para-action-btns">
+                  <button id="paraRunBtn" type="button" class="btn btn-primary">🔄 Parafrase</button>
+                  <button id="paraVaryBtn" type="button" class="btn btn-secondary" title="Buat variasi susunan kalimat berbeda">🎲 Variasi Lain</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px;">
+                  <h3>📄 Teks Asli</h3>
+                  <div class="inline-btns">
+                    <button id="paraPasteBtn" type="button" class="mini-btn">📋 Tempel</button>
+                    <button id="paraSampleBtn" type="button" class="mini-btn">✨ Contoh</button>
+                    <button id="paraClearBtn" type="button" class="mini-btn danger">Hapus</button>
+                  </div>
+                </div>
+                <textarea id="paraInputArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel paragraf atau kalimat yang ingin diparafrase di sini. Kutipan langsung (&quot;...&quot;) dan sitasi seperti (Sugiyono, 2020) otomatis dijaga agar tidak rusak..."></textarea>
+                <div class="writing-meta-bar">
+                  <span id="paraInputMeta" class="muted tiny">0 kata</span>
+                  <span class="muted tiny">Kutipan &amp; sitasi dilindungi otomatis</span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                  <div>
+                    <h3 style="margin-bottom: 2px;">✨ Hasil Parafrase</h3>
+                    <span id="paraOutputMeta" class="muted tiny">Belum diproses</span>
+                  </div>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <label class="rec-check" style="margin-left: 0; font-size: 0.78rem;">
+                      <input id="paraDiffToggle" type="checkbox" checked />
+                      <span>Sorot perubahan</span>
+                    </label>
+                    <button id="paraCopyBtn" type="button" class="mini-btn" disabled>📋 Salin</button>
+                    <button id="paraToAiBtn" type="button" class="mini-btn" disabled>🕵️ Cek AI</button>
+                    <button id="paraUseAsInputBtn" type="button" class="mini-btn" disabled title="Jadikan hasil sebagai teks input untuk parafrase tahap berikutnya">↩️ Ulangi</button>
+                  </div>
+                </div>
+
+                <div id="paraDiffBox" class="para-diff-box bidi-text" dir="auto">
+                  <span class="muted small">Hasil parafrase beserta kata-kata yang berubah akan disorot di sini...</span>
+                </div>
+                <textarea id="paraOutputArea" rows="11" dir="auto" class="input text-area-lg bidi-text hidden" placeholder="Hasil parafrase..."></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: AI CONTENT DETECTOR -->
+          <div id="wtab-ai-check" class="writing-subpanel">
+            <div class="two-col">
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                  <h3>📄 Teks yang Ingin Dicek</h3>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <button id="aiPasteBtn" type="button" class="mini-btn">📋 Tempel</button>
+                    <button id="aiSampleAiBtn" type="button" class="mini-btn">🤖 Contoh AI</button>
+                    <button id="aiSampleHumanBtn" type="button" class="mini-btn">🧑 Contoh Manusia</button>
+                    <button id="aiClearBtn" type="button" class="mini-btn danger">Hapus</button>
+                  </div>
+                </div>
+
+                <textarea id="aiInputArea" rows="12" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel esai, paragraf makalah, atau tulisan yang ingin dicek apakah terindikasi dibuat oleh AI (ChatGPT/Gemini) atau tulisan manusia (minimal 15 kata, idealnya 60+ kata)..."></textarea>
+
+                <div class="writing-meta-bar">
+                  <span id="aiInputMeta" class="muted tiny">0 kata • 0 kalimat</span>
+                  <select id="aiLangSelect" class="input" style="width: auto; padding: 4px 10px; font-size: 0.8rem;">
+                    <option value="auto" selected>Auto Bahasa</option>
+                    <option value="id">Indonesia</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+
+                <button id="aiRunBtn" type="button" class="btn btn-primary full">🕵️ Analisis &amp; Cek AI Sekarang</button>
+              </div>
+
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px;">
+                  <h3>📊 Hasil Analisis Detektor AI</h3>
+                  <button id="aiToParaBtn" type="button" class="mini-btn hidden">🔄 Parafrase Teks Ini</button>
+                </div>
+
+                <div id="aiEmptyState" class="ai-empty-state">
+                  <div style="font-size: 2.2rem; margin-bottom: 8px;">🕵️</div>
+                  <div style="font-weight: 700; margin-bottom: 4px;">Siap Menganalisis Gaya Tulisan</div>
+                  <p class="muted small">Sistem memeriksa 5 sinyal gaya bahasa: frasa klise AI, keseragaman panjang kalimat (<em>burstiness</em>), pola transisi kaku, kehalusan kosakata, dan sinyal naturalitas manusia.</p>
+                </div>
+
+                <div id="aiResultWrap" class="hidden">
+                  <div id="aiVerdictCard" class="ai-verdict-card">
+                    <div class="ai-verdict-top">
+                      <div>
+                        <div id="aiVerdictLabel" class="ai-verdict-title">-</div>
+                        <div id="aiConfidenceMeta" class="muted tiny">-</div>
+                      </div>
+                      <div class="ai-score-big">
+                        <span id="aiPercentBig">0%</span>
+                        <span class="muted tiny">Indikasi AI</span>
+                      </div>
+                    </div>
+
+                    <div class="ai-meter-bar" aria-label="Proporsi indikasi AI vs Manusia">
+                      <div id="aiMeterAiFill" class="ai-meter-ai" style="width: 0%;"></div>
+                      <div id="aiMeterHumanFill" class="ai-meter-human" style="width: 100%;"></div>
+                    </div>
+                    <div class="ai-meter-legend tiny">
+                      <span id="aiLegendAi">🤖 AI: 0%</span>
+                      <span id="aiLegendHuman">🧑 Manusia: 100%</span>
+                    </div>
+                  </div>
+
+                  <div id="aiIndicatorsGrid" class="ai-indicators-grid"></div>
+
+                  <div id="aiMatchedPhrasesWrap" class="hidden" style="margin-top: 14px;">
+                    <div class="field-label" style="margin-bottom: 6px;">🚩 Pola Frasa Khas AI Terdeteksi</div>
+                    <div id="aiMatchedPhrasesList" class="keyword-chips"></div>
+                  </div>
+
+                  <div style="margin-top: 14px;">
+                    <div class="field-label" style="margin-bottom: 6px;">💡 Saran Perbaikan</div>
+                    <ul id="aiSuggestionsList" class="ai-suggestions-list"></ul>
+                  </div>
+
+                  <div id="aiDisclaimer" class="muted tiny" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Full Per-Sentence Highlight Card -->
+            <div id="aiSentenceCard" class="card hidden" style="margin-top: 18px;">
+              <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                <div>
+                  <h3 style="margin-bottom: 2px;">🔎 Sorotan Analisis Per Kalimat</h3>
+                  <span class="muted tiny">Arahkan kursor (hover) pada kalimat untuk melihat skor &amp; alasan deteksinya.</span>
+                </div>
+                <div class="ai-legend-pills tiny">
+                  <span class="ai-pill high">Tinggi AI</span>
+                  <span class="ai-pill medium">Sedang / Campuran</span>
+                  <span class="ai-pill low">Natural Manusia</span>
+                </div>
+              </div>
+              <div id="aiSentenceHighlights" class="ai-sentence-map bidi-text" dir="auto"></div>
+            </div>
           </div>
         </section>
       </main>

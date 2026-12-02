@@ -16,6 +16,25 @@ const TOOL_TITLES = {
   gpa: "Kalkulator IPS & IPK",
   pomodoro: "Pomodoro & Tugas Kuliah",
   "text-tools": "Penghitung Kata & Teks",
+  "writing-studio": "Ringkas, Parafrase & Cek AI",
+};
+
+const WRITING_TAB_META = {
+  summarize: {
+    pageTitle: "Ringkas Teks",
+    heading: "📝 Ringkas Teks (Summarizer)",
+    sub: "Rangkum artikel, catatan kuliah, atau jurnal panjang jadi poin penting & kata kunci secara instan.",
+  },
+  paraphrase: {
+    pageTitle: "Parafrase Teks",
+    heading: "🔄 Parafrase Teks (Paraphraser)",
+    sub: "Tulis ulang kalimat dengan gaya Akademik, Standar, Ringkas, atau Santai tanpa merusak makna & sitasi.",
+  },
+  "ai-check": {
+    pageTitle: "Cek AI (Detektor)",
+    heading: "🕵️ Cek AI (Detektor Tulisan AI)",
+    sub: "Analisis pola gaya bahasa untuk mengecek indikasi tulisan AI (ChatGPT/Gemini) vs tulisan manusia per kalimat.",
+  },
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -132,17 +151,68 @@ async function parseErrorResponse(res) {
 }
 
 /* ==================== NAVIGATION & THEME ==================== */
-function switchTool(toolId) {
+let activeWritingTab = "summarize";
+
+function setWritingSubTab(tabKey) {
+  const key = WRITING_TAB_META[tabKey] ? tabKey : "summarize";
+  activeWritingTab = key;
+  $$(".writing-tab").forEach((btn) => {
+    const isMatch = btn.dataset.wtab === key;
+    btn.classList.toggle("active", isMatch);
+    btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+  });
+  $$(".writing-subpanel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `wtab-${key}`);
+  });
+  const meta = WRITING_TAB_META[key];
+  const h2 = $("#writingMainTitle");
+  const sub = $("#writingMainSub");
+  if (h2) h2.textContent = meta.heading;
+  if (sub) sub.textContent = meta.sub;
+  if (getActiveToolId() === "writing-studio") {
+    $("#pageTitle").textContent = meta.pageTitle;
+    $$(".nav-item").forEach((n) => n.classList.remove("active"));
+    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${key}"]`);
+    if (nav) nav.classList.add("active");
+  }
+}
+
+function openWritingStudio(tabKey, prefillText = null) {
+  switchTool("writing-studio", tabKey);
+  if (prefillText && prefillText.trim()) {
+    const targetId =
+      tabKey === "paraphrase"
+        ? "#paraInputArea"
+        : tabKey === "ai-check"
+        ? "#aiInputArea"
+        : "#sumInputArea";
+    const el = $(targetId);
+    if (el) {
+      el.value = prefillText.trim();
+      el.dispatchEvent(new Event("input"));
+    }
+  }
+}
+
+function switchTool(toolId, subTab = null) {
   if (!TOOL_TITLES[toolId]) return;
   $$(".tool-panel").forEach((p) => p.classList.remove("active"));
   $$(".nav-item").forEach((n) => n.classList.remove("active"));
 
   const panel = $(`#panel-${toolId}`);
   if (panel) panel.classList.add("active");
-  const nav = $(`.nav-item[data-tool="${toolId}"]`);
-  if (nav) nav.classList.add("active");
 
-  $("#pageTitle").textContent = TOOL_TITLES[toolId];
+  if (toolId === "writing-studio") {
+    const tab = subTab || activeWritingTab || "summarize";
+    setWritingSubTab(tab);
+    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${tab}"]`);
+    if (nav) nav.classList.add("active");
+    $("#pageTitle").textContent = WRITING_TAB_META[tab]?.pageTitle || TOOL_TITLES[toolId];
+  } else {
+    const nav = $(`.nav-item[data-tool="${toolId}"]`);
+    if (nav) nav.classList.add("active");
+    $("#pageTitle").textContent = TOOL_TITLES[toolId];
+  }
   closeMobileSidebar();
 }
 
@@ -158,10 +228,10 @@ function closeMobileSidebar() {
 
 function initNavigation() {
   $$(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => switchTool(btn.dataset.tool));
+    btn.addEventListener("click", () => switchTool(btn.dataset.tool, btn.dataset.subtab || null));
   });
   $$("[data-jump]").forEach((el) => {
-    el.addEventListener("click", () => switchTool(el.dataset.jump));
+    el.addEventListener("click", () => switchTool(el.dataset.jump, el.dataset.subtab || null));
   });
 
   $("#openSidebarBtn").addEventListener("click", openMobileSidebar);
@@ -2299,6 +2369,15 @@ function initLectureRecorder() {
     triggerDownload(blob, `${title.replace(/[^a-zA-Z0-9_-]+/g, "-")}.md`);
   });
 
+  $("#recSendToSummaryBtn").addEventListener("click", () => {
+    if (!transcriptArea.value.trim()) {
+      showToast("Belum ada teks transkrip untuk diringkas.", "error");
+      return;
+    }
+    openWritingStudio("summarize", transcriptArea.value);
+    showToast("Transkrip dikirim ke Ringkas Teks!", "success");
+  });
+
   $("#recSendToTextBtn").addEventListener("click", () => {
     if (!transcriptArea.value.trim()) return;
     $("#textToolArea").value = transcriptArea.value;
@@ -2813,6 +2892,19 @@ function initTextTools() {
         area.value = val
           .toLowerCase()
           .replace(/(^\s*\w|[.!?]\s+\w)/g, (c) => c.toUpperCase());
+      } else if (op === "send-summarize" || op === "send-paraphrase" || op === "send-aicheck") {
+        if (!val.trim()) {
+          showToast("Masukkan teks terlebih dahulu.", "error");
+          return;
+        }
+        const tabMap = {
+          "send-summarize": "summarize",
+          "send-paraphrase": "paraphrase",
+          "send-aicheck": "ai-check",
+        };
+        openWritingStudio(tabMap[op], val);
+        showToast("Teks dikirim ke alat analisis!", "success");
+        return;
       } else if (op === "copy") {
         navigator.clipboard.writeText(val);
         showToast("Teks disalin!", "success");
@@ -2824,6 +2916,520 @@ function initTextTools() {
   });
 
   updateStats();
+}
+
+/* ==================== 11. WRITING STUDIO (SUMMARIZE / PARAPHRASE / AI CHECK) ==================== */
+function countWordsAndSentences(text) {
+  const trimmed = (text || "").trim();
+  const words = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+  const sentences = trimmed
+    ? trimmed
+        .split(/(?:[.!?؟]+|\n+)/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 3).length
+    : 0;
+  return { words, sentences };
+}
+
+function formatDurationShort(sec) {
+  if (sec < 60) return `${sec}d`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s > 0 ? `${m}m ${s}d` : `${m}m`;
+}
+
+function initWritingStudio() {
+  // Tab switching
+  $$(".writing-tab").forEach((btn) => {
+    btn.addEventListener("click", () => setWritingSubTab(btn.dataset.wtab));
+  });
+
+  // Optional Gemini AI settings (stored only in localStorage)
+  const useGeminiCheck = $("#writingUseGeminiCheck");
+  const geminiKeyInput = $("#writingGeminiKeyInput");
+  const engineBadge = $("#writingEngineBadge");
+
+  const savedKey = localStorage.getItem("mytool_gemini_key") || "";
+  const savedUse = localStorage.getItem("mytool_use_gemini") === "1";
+  geminiKeyInput.value = savedKey;
+  useGeminiCheck.checked = savedUse && Boolean(savedKey);
+
+  function syncEngineBadge() {
+    const active = useGeminiCheck.checked && geminiKeyInput.value.trim().length >= 16;
+    engineBadge.textContent = active ? "Gemini AI Aktif" : "Built-in Gratis & Instan";
+    engineBadge.className = active ? "badge badge-success" : "badge badge-muted";
+  }
+  syncEngineBadge();
+
+  useGeminiCheck.addEventListener("change", () => {
+    localStorage.setItem("mytool_use_gemini", useGeminiCheck.checked ? "1" : "0");
+    syncEngineBadge();
+  });
+
+  $("#writingSaveKeyBtn").addEventListener("click", () => {
+    const key = geminiKeyInput.value.trim();
+    if (key.length < 16) {
+      showToast("API key Gemini terlihat tidak valid (minimal 16 karakter).", "error");
+      return;
+    }
+    localStorage.setItem("mytool_gemini_key", key);
+    useGeminiCheck.checked = true;
+    localStorage.setItem("mytool_use_gemini", "1");
+    syncEngineBadge();
+    showToast("Gemini API Key tersimpan aman di browser lokal Anda!", "success");
+  });
+
+  $("#writingClearKeyBtn").addEventListener("click", () => {
+    geminiKeyInput.value = "";
+    useGeminiCheck.checked = false;
+    localStorage.removeItem("mytool_gemini_key");
+    localStorage.setItem("mytool_use_gemini", "0");
+    syncEngineBadge();
+    showToast("Kembali ke Mesin Built-in Gratis.", "info");
+  });
+
+  function getGeminiPayload() {
+    const key = geminiKeyInput.value.trim();
+    return {
+      use_gemini: Boolean(useGeminiCheck.checked),
+      gemini_api_key: key.length >= 16 ? key : null,
+    };
+  }
+
+  async function pasteInto(textareaEl) {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (!txt) {
+        showToast("Clipboard kosong.", "error");
+        return;
+      }
+      textareaEl.value = txt;
+      textareaEl.dispatchEvent(new Event("input"));
+      showToast("Teks ditempel dari clipboard!", "success");
+    } catch {
+      showToast("Gunakan Ctrl+V langsung pada kotak teks.", "info");
+    }
+  }
+
+  /* ---- TAB 1: SUMMARIZER ---- */
+  const sumInput = $("#sumInputArea");
+  const sumOutput = $("#sumOutputArea");
+  const sumInputMeta = $("#sumInputMeta");
+  const sumOutputMeta = $("#sumOutputMeta");
+  const sumStatsRow = $("#sumStatsRow");
+  const sumKeywordsWrap = $("#sumKeywordsWrap");
+  const sumKeywordsList = $("#sumKeywordsList");
+  const sumRunBtn = $("#sumRunBtn");
+  const sumCopyBtn = $("#sumCopyBtn");
+  const sumDownloadBtn = $("#sumDownloadBtn");
+  const sumToParaBtn = $("#sumToParaBtn");
+  const sumToAiBtn = $("#sumToAiBtn");
+
+  function updateSumInputMeta() {
+    const { words, sentences } = countWordsAndSentences(sumInput.value);
+    sumInputMeta.textContent = `${words.toLocaleString("id-ID")} kata • ${sentences} kalimat`;
+  }
+  sumInput.addEventListener("input", updateSumInputMeta);
+
+  $("#sumPasteBtn").addEventListener("click", () => pasteInto(sumInput));
+  $("#sumClearBtn").addEventListener("click", () => {
+    sumInput.value = "";
+    sumOutput.value = "";
+    sumStatsRow.classList.add("hidden");
+    sumKeywordsWrap.classList.add("hidden");
+    sumOutputMeta.textContent = "Belum ada hasil — klik Ringkas Teks di sebelah kiri";
+    [sumCopyBtn, sumDownloadBtn, sumToParaBtn, sumToAiBtn].forEach((b) => (b.disabled = true));
+    updateSumInputMeta();
+  });
+
+  $("#sumSampleBtn").addEventListener("click", () => {
+    sumInput.value =
+      "Perkembangan teknologi pembelajaran digital telah mengubah cara mahasiswa mengakses materi kuliah dan menyusun tugas akademik. " +
+      "Penelitian pada 120 mahasiswa perguruan tinggi menunjukkan bahwa penggunaan catatan terstruktur mampu meningkatkan daya ingat materi hingga 38 persen dibandingkan sekadar membaca ulang slide presentasi. " +
+      "Selain itu, metode belajar aktif seperti merangkum dengan kata-kata sendiri dan latihan soal berkala membantu mengurangi stres menjelang ujian akhir semester. " +
+      "Namun, tantangan terbesar yang dihadapi mahasiswa adalah distraksi notifikasi media sosial yang memutus fokus belajar setiap 6 hingga 10 menit. " +
+      "Oleh karena itu, penerapan teknik manajemen waktu seperti Pomodoro 25 menit fokus dan 5 menit istirahat sangat direkomendasikan untuk menjaga konsistensi belajar. " +
+      "Kesimpulannya, kombinasi catatan ringkas, latihan aktif, dan pembatasan distraksi digital merupakan kunci utama meraih prestasi akademik yang stabil.";
+    updateSumInputMeta();
+  });
+
+  sumRunBtn.addEventListener("click", async () => {
+    const text = sumInput.value.trim();
+    if (!text) {
+      showToast("Tempel teks yang ingin diringkas terlebih dahulu.", "error");
+      return;
+    }
+    sumRunBtn.disabled = true;
+    sumRunBtn.textContent = "⏳ Sedang meringkas teks...";
+    try {
+      const res = await fetch("/api/writing/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          length: $("#sumLengthSelect").value,
+          style: $("#sumStyleSelect").value,
+          language: $("#sumLangSelect").value,
+          ...getGeminiPayload(),
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+
+      sumOutput.value = data.summary || "";
+      const st = data.stats || {};
+      const engLabel = data.engine === "gemini" ? "Gemini AI" : "Mesin Built-in";
+      sumOutputMeta.textContent = `${st.summary_sentences || 0} poin/kalimat inti • ${engLabel} • Bahasa: ${(data.language || "id").toUpperCase()}`;
+      $("#sumStatSaved").textContent = `-${st.reduction_percent ?? 0}%`;
+      $("#sumStatWords").textContent = `${st.original_words ?? 0} → ${st.summary_words ?? 0}`;
+      $("#sumStatTime").textContent = `${formatDurationShort(st.read_time_before_sec || 0)} → ${formatDurationShort(st.read_time_after_sec || 0)}`;
+      sumStatsRow.classList.remove("hidden");
+
+      if (Array.isArray(data.keywords) && data.keywords.length) {
+        sumKeywordsList.innerHTML = data.keywords
+          .map((kw) => `<span class="keyword-chip"># ${escapeHtml(kw)}</span>`)
+          .join("");
+        sumKeywordsWrap.classList.remove("hidden");
+      } else {
+        sumKeywordsWrap.classList.add("hidden");
+      }
+
+      [sumCopyBtn, sumDownloadBtn, sumToParaBtn, sumToAiBtn].forEach((b) => (b.disabled = false));
+      showToast(`Ringkasan selesai! Hemat ${st.reduction_percent ?? 0}% panjang bacaan.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      sumRunBtn.disabled = false;
+      sumRunBtn.textContent = "📝 Ringkas Teks Sekarang";
+    }
+  });
+
+  sumCopyBtn.addEventListener("click", () => {
+    if (!sumOutput.value.trim()) return;
+    navigator.clipboard.writeText(sumOutput.value);
+    showToast("Hasil ringkasan disalin!", "success");
+  });
+
+  sumDownloadBtn.addEventListener("click", () => {
+    if (!sumOutput.value.trim()) return;
+    const blob = new Blob([sumOutput.value], { type: "text/plain;charset=utf-8" });
+    triggerDownload(blob, "ringkasan-mytool.txt");
+  });
+
+  sumToParaBtn.addEventListener("click", () => {
+    if (!sumOutput.value.trim()) return;
+    openWritingStudio("paraphrase", sumOutput.value.replace(/^•\s*/gm, ""));
+    showToast("Ringkasan dikirim ke Parafrase!", "success");
+  });
+
+  sumToAiBtn.addEventListener("click", () => {
+    if (!sumOutput.value.trim()) return;
+    openWritingStudio("ai-check", sumOutput.value.replace(/^•\s*/gm, ""));
+    showToast("Ringkasan dikirim ke Cek AI!", "success");
+  });
+
+  /* ---- TAB 2: PARAPHRASER ---- */
+  const paraInput = $("#paraInputArea");
+  const paraOutput = $("#paraOutputArea");
+  const paraDiffBox = $("#paraDiffBox");
+  const paraDiffToggle = $("#paraDiffToggle");
+  const paraInputMeta = $("#paraInputMeta");
+  const paraOutputMeta = $("#paraOutputMeta");
+  const paraRunBtn = $("#paraRunBtn");
+  const paraVaryBtn = $("#paraVaryBtn");
+  const paraCopyBtn = $("#paraCopyBtn");
+  const paraToAiBtn = $("#paraToAiBtn");
+  const paraUseAsInputBtn = $("#paraUseAsInputBtn");
+  let paraVariation = 0;
+
+  function updateParaInputMeta() {
+    const { words } = countWordsAndSentences(paraInput.value);
+    paraInputMeta.textContent = `${words.toLocaleString("id-ID")} kata`;
+  }
+  paraInput.addEventListener("input", () => {
+    paraVariation = 0;
+    updateParaInputMeta();
+  });
+
+  function syncParaViewMode() {
+    const showDiff = paraDiffToggle.checked;
+    paraDiffBox.classList.toggle("hidden", !showDiff);
+    paraOutput.classList.toggle("hidden", showDiff);
+  }
+  paraDiffToggle.addEventListener("change", syncParaViewMode);
+
+  $("#paraPasteBtn").addEventListener("click", () => pasteInto(paraInput));
+  $("#paraClearBtn").addEventListener("click", () => {
+    paraInput.value = "";
+    paraOutput.value = "";
+    paraDiffBox.innerHTML = `<span class="muted small">Hasil parafrase beserta kata-kata yang berubah akan disorot di sini...</span>`;
+    paraOutputMeta.textContent = "Belum diproses";
+    paraVariation = 0;
+    [paraCopyBtn, paraToAiBtn, paraUseAsInputBtn].forEach((b) => (b.disabled = true));
+    updateParaInputMeta();
+  });
+
+  $("#paraSampleBtn").addEventListener("click", () => {
+    paraInput.value =
+      "Karena penggunaan media sosial sangat banyak di kalangan mahasiswa, hal ini memiliki pengaruh yang besar terhadap cara belajar mereka (Sugiyono, 2022). " +
+      "Selain itu, mahasiswa bisa menggunakan internet untuk mencari informasi dengan cepat. " +
+      "Oleh karena itu, sangat penting untuk mengatur waktu belajar dengan baik agar hasil ujian tetap bagus.";
+    paraVariation = 0;
+    updateParaInputMeta();
+  });
+
+  async function runParaphrase(incrementVariation = false) {
+    const text = paraInput.value.trim();
+    if (!text) {
+      showToast("Masukkan teks yang ingin diparafrase terlebih dahulu.", "error");
+      return;
+    }
+    if (incrementVariation) paraVariation += 1;
+    paraRunBtn.disabled = true;
+    paraVaryBtn.disabled = true;
+    paraRunBtn.textContent = "⏳ Memproses...";
+    try {
+      const res = await fetch("/api/writing/paraphrase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          mode: $("#paraModeSelect").value,
+          strength: $("#paraStrengthSelect").value,
+          language: $("#paraLangSelect").value,
+          variation: paraVariation,
+          ...getGeminiPayload(),
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+
+      paraOutput.value = data.paraphrased || "";
+      const segs = Array.isArray(data.diff_segments) ? data.diff_segments : [];
+      if (segs.length) {
+        paraDiffBox.innerHTML = segs
+          .map((seg) =>
+            seg.changed
+              ? `<span class="diff-changed">${escapeHtml(seg.text)}</span>`
+              : escapeHtml(seg.text)
+          )
+          .join("");
+      } else {
+        paraDiffBox.textContent = data.paraphrased || "";
+      }
+
+      const st = data.stats || {};
+      const engLabel = data.engine === "gemini" ? "Gemini AI" : "Mesin Built-in";
+      paraOutputMeta.textContent = `${st.change_percent ?? 0}% kata berubah • ${st.paraphrased_words ?? 0} kata • ${engLabel} • Variasi #${(data.variation ?? 0) + 1}`;
+      [paraCopyBtn, paraToAiBtn, paraUseAsInputBtn].forEach((b) => (b.disabled = false));
+      syncParaViewMode();
+      showToast(`Parafrase selesai (${st.change_percent ?? 0}% berubah)!`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      paraRunBtn.disabled = false;
+      paraVaryBtn.disabled = false;
+      paraRunBtn.textContent = "🔄 Parafrase";
+    }
+  }
+
+  paraRunBtn.addEventListener("click", () => runParaphrase(false));
+  paraVaryBtn.addEventListener("click", () => runParaphrase(true));
+
+  paraCopyBtn.addEventListener("click", () => {
+    if (!paraOutput.value.trim()) return;
+    navigator.clipboard.writeText(paraOutput.value);
+    showToast("Hasil parafrase disalin!", "success");
+  });
+
+  paraToAiBtn.addEventListener("click", () => {
+    if (!paraOutput.value.trim()) return;
+    openWritingStudio("ai-check", paraOutput.value);
+    showToast("Hasil parafrase dikirim ke Cek AI!", "success");
+  });
+
+  paraUseAsInputBtn.addEventListener("click", () => {
+    if (!paraOutput.value.trim()) return;
+    paraInput.value = paraOutput.value;
+    paraVariation += 1;
+    updateParaInputMeta();
+    showToast("Hasil dipindahkan ke Teks Asli — siap diparafrase ulang!", "info");
+  });
+
+  /* ---- TAB 3: AI CONTENT DETECTOR ---- */
+  const aiInput = $("#aiInputArea");
+  const aiInputMeta = $("#aiInputMeta");
+  const aiRunBtn = $("#aiRunBtn");
+  const aiToParaBtn = $("#aiToParaBtn");
+  const aiEmptyState = $("#aiEmptyState");
+  const aiResultWrap = $("#aiResultWrap");
+  const aiSentenceCard = $("#aiSentenceCard");
+
+  function updateAiInputMeta() {
+    const { words, sentences } = countWordsAndSentences(aiInput.value);
+    aiInputMeta.textContent = `${words.toLocaleString("id-ID")} kata • ${sentences} kalimat`;
+  }
+  aiInput.addEventListener("input", updateAiInputMeta);
+
+  $("#aiPasteBtn").addEventListener("click", () => pasteInto(aiInput));
+  $("#aiClearBtn").addEventListener("click", () => {
+    aiInput.value = "";
+    aiEmptyState.classList.remove("hidden");
+    aiResultWrap.classList.add("hidden");
+    aiSentenceCard.classList.add("hidden");
+    aiToParaBtn.classList.add("hidden");
+    updateAiInputMeta();
+  });
+
+  $("#aiSampleAiBtn").addEventListener("click", () => {
+    aiInput.value =
+      "Dalam era digital saat ini, tidak dapat dipungkiri bahwa kecerdasan buatan memainkan peran yang sangat penting dalam berbagai aspek kehidupan manusia. " +
+      "Selain itu, teknologi ini memberikan dampak yang signifikan terhadap dunia pendidikan tinggi secara komprehensif. " +
+      "Di satu sisi, mahasiswa dapat mengakses informasi secara optimal dan meningkatkan produktivitas belajar secara efektif dan efisien. " +
+      "Di sisi lain, muncul tantangan dan peluang baru terkait etika akademik serta orisinalitas karya ilmiah. " +
+      "Oleh karena itu, penting bagi perguruan tinggi untuk menerapkan langkah strategis yang berkelanjutan guna menavigasi kompleksitas transformasi digital ini. " +
+      "Kesimpulannya, sinergi antara pendidik dan teknologi menjadi kunci utama untuk mencapai kualitas pembelajaran yang unggul.";
+    updateAiInputMeta();
+  });
+
+  $("#aiSampleHumanBtn").addEventListener("click", () => {
+    aiInput.value =
+      "Minggu lalu waktu aku ngerjain tugas akhir bareng teman di perpustakaan kampus, kami sempat bingung karena data responden ternyata banyak yang kosong. " +
+      "Awalnya aku kira kuesionernya rusak, eh pas dicek ulang, Google Form-nya lupa dicentang wajib isi di pertanyaan nomor 7 sampai 12! " +
+      "Ya sudah, akhirnya kami keliling lagi ke kantin fakultas buat cari 18 mahasiswa tambahan. Capek sih, jujur, apalagi hujan deras banget sore itu. " +
+      "Untungnya dosen pembimbing mau kasih perpanjangan dua hari, jadi kami masih sempat olah datanya pakai SPSS sebelum presentasi hari Jumat.";
+    updateAiInputMeta();
+  });
+
+  aiToParaBtn.addEventListener("click", () => {
+    if (!aiInput.value.trim()) return;
+    $("#paraModeSelect").value = "standard";
+    openWritingStudio("paraphrase", aiInput.value);
+    showToast("Teks dikirim ke Parafrase — coba gaya Standar atau Santai agar lebih natural!", "success");
+  });
+
+  aiRunBtn.addEventListener("click", async () => {
+    const text = aiInput.value.trim();
+    if (!text) {
+      showToast("Tempel teks yang ingin dicek terlebih dahulu.", "error");
+      return;
+    }
+    aiRunBtn.disabled = true;
+    aiRunBtn.textContent = "⏳ Menganalisis pola gaya bahasa...";
+    try {
+      const res = await fetch("/api/writing/ai-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          language: $("#aiLangSelect").value,
+        }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+
+      const aiPct = Number(data.ai_probability ?? 0);
+      const humPct = Number(data.human_probability ?? 100 - aiPct);
+      const lvl = data.verdict_level || "human";
+
+      const verdictCard = $("#aiVerdictCard");
+      verdictCard.className = `ai-verdict-card level-${lvl}`;
+      const icon = lvl === "ai" ? "🔴" : lvl === "mixed" ? "🟡" : "🟢";
+      $("#aiVerdictLabel").textContent = `${icon} ${data.verdict}`;
+      $("#aiConfidenceMeta").textContent =
+        `${data.stats?.word_count || 0} kata • ${data.stats?.sentence_count || 0} kalimat • Keyakinan: ${(data.confidence || "sedang").toUpperCase()} • Bahasa: ${(data.language || "id").toUpperCase()}`;
+      $("#aiPercentBig").textContent = `${aiPct}%`;
+      $("#aiMeterAiFill").style.width = `${aiPct}%`;
+      $("#aiMeterHumanFill").style.width = `${humPct}%`;
+      $("#aiLegendAi").textContent = `🤖 Indikasi AI: ${aiPct}%`;
+      $("#aiLegendHuman").textContent = `🧑 Tulisan Manusia: ${humPct}%`;
+
+      // Render 5 indicators
+      const indGrid = $("#aiIndicatorsGrid");
+      indGrid.innerHTML = (data.indicators || [])
+        .map((ind) => {
+          const score = Number(ind.score ?? 0);
+          const isHumanMetric = Boolean(ind.is_positive_human);
+          const barClass = isHumanMetric
+            ? score >= 45
+              ? "low"
+              : score >= 20
+              ? "med"
+              : "high"
+            : score >= 62
+            ? "high"
+            : score >= 38
+            ? "med"
+            : "low";
+          return `
+            <div class="ai-ind-item">
+              <div class="ai-ind-head">
+                <span>${escapeHtml(ind.label)}</span>
+                <span>${score}%</span>
+              </div>
+              <div class="ai-ind-track">
+                <div class="ai-ind-fill ${barClass}" style="width: ${score}%;"></div>
+              </div>
+              <div class="muted tiny">${escapeHtml(ind.detail)}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      // Render matched AI phrases
+      const phraseWrap = $("#aiMatchedPhrasesWrap");
+      const phraseList = $("#aiMatchedPhrasesList");
+      if (Array.isArray(data.matched_phrases) && data.matched_phrases.length) {
+        phraseList.innerHTML = data.matched_phrases
+          .map(
+            (m) =>
+              `<span class="keyword-chip ai-flag">"${escapeHtml(m.phrase)}"${m.count > 1 ? ` ×${m.count}` : ""}</span>`
+          )
+          .join("");
+        phraseWrap.classList.remove("hidden");
+      } else {
+        phraseWrap.classList.add("hidden");
+      }
+
+      // Suggestions & disclaimer
+      $("#aiSuggestionsList").innerHTML = (data.suggestions || [])
+        .map((s) => `<li>${escapeHtml(s)}</li>`)
+        .join("");
+      $("#aiDisclaimer").textContent = `ℹ️ ${data.disclaimer || ""}`;
+
+      // Per-sentence highlights
+      const sentBox = $("#aiSentenceHighlights");
+      const sents = Array.isArray(data.sentences) ? data.sentences : [];
+      if (sents.length) {
+        sentBox.innerHTML = sents
+          .map((s) => {
+            const tip =
+              s.reasons && s.reasons.length
+                ? `Skor AI: ${s.ai_score}% — ${s.reasons.join("; ")}`
+                : `Skor AI: ${s.ai_score}%`;
+            return `<span class="ai-sent-span ${escapeHtml(s.level)}" title="${escapeHtml(tip)}">${escapeHtml(s.text)}</span> `;
+          })
+          .join("");
+        aiSentenceCard.classList.remove("hidden");
+      } else {
+        aiSentenceCard.classList.add("hidden");
+      }
+
+      aiEmptyState.classList.add("hidden");
+      aiResultWrap.classList.remove("hidden");
+      aiToParaBtn.classList.remove("hidden");
+      showToast(`Analisis selesai: ${aiPct}% Indikasi AI • ${humPct}% Manusia.`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      aiRunBtn.disabled = false;
+      aiRunBtn.textContent = "🕵️ Analisis & Cek AI Sekarang";
+    }
+  });
+
+  updateSumInputMeta();
+  updateParaInputMeta();
+  updateAiInputMeta();
 }
 
 /* ==================== BOOTSTRAP ==================== */
@@ -2844,4 +3450,5 @@ document.addEventListener("DOMContentLoaded", () => {
   initGpaCalculator();
   initPomodoroAndTasks();
   initTextTools();
+  initWritingStudio();
 });
