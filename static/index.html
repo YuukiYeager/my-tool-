@@ -422,17 +422,33 @@
                   <option value="ara+eng">🇸🇦🇬🇧 Campuran Arab + Inggris</option>
                 </select>
               </div>
-              <div class="form-group ocr-toggles" style="margin-top: 0;">
-                <label class="field-label">Opsi Pembacaan</label>
-                <label class="rec-check" style="margin-left: 0; margin-bottom: 6px;">
-                  <input id="ocrAutoRunCheck" type="checkbox" checked />
-                  <span>⚡ Langsung baca teks otomatis saat paste (Ctrl+V)</span>
-                </label>
-                <label class="rec-check" style="margin-left: 0;">
-                  <input id="ocrEnhanceCheck" type="checkbox" checked />
-                  <span>✨ Tingkatkan ketajaman screenshot kecil (2x upscale)</span>
-                </label>
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="ocrPsmSelect">Mode Tata Letak Gambar</label>
+                <select id="ocrPsmSelect" class="input">
+                  <option value="3">Otomatis (Dokumen, Slide &amp; Poster)</option>
+                  <option value="6">Blok Paragraf Rapi (Buku / Artikel)</option>
+                  <option value="11">Teks Tersebar (Poster Bergambar / Meme)</option>
+                </select>
               </div>
+            </div>
+
+            <div class="ocr-toggles" style="margin-top: 12px; gap: 6px;">
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrFilterNoiseCheck" type="checkbox" checked />
+                <span>🧹 Hanya pindai kata asli (otomatis buang noise logo, ilustrasi &amp; garis)</span>
+              </label>
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrEnhanceCheck" type="checkbox" checked />
+                <span>✨ Optimasi gambar (grayscale, auto-invert latar gelap, kontras &amp; upscale 2x)</span>
+              </label>
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrBestModelCheck" type="checkbox" />
+                <span>🎯 Model Akurasi Tinggi (HD / tessdata_best — paling akurat untuk Arab &amp; poster)</span>
+              </label>
+              <label class="rec-check" style="margin-left: 0;">
+                <input id="ocrAutoRunCheck" type="checkbox" checked />
+                <span>⚡ Langsung baca teks otomatis saat paste (Ctrl+V)</span>
+              </label>
             </div>
 
             <div id="ocrProgressWrap" class="ocr-progress hidden">

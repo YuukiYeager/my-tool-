@@ -919,26 +919,195 @@ async function preprocessImageForOcr(file, enhance) {
   if (!enhance) return file;
   try {
     const bmp = await createImageBitmap(file);
-    // Upscale small screenshots (e.g. < 1200px) so Tesseract reads small Latin & Arabic text sharply
-    const scale = bmp.width < 1200 ? Math.min(2.2, 1400 / Math.max(bmp.width, 1)) : 1;
-    const w = Math.round(bmp.width * scale);
-    const h = Math.round(bmp.height * scale);
+    // Upscale smaller screenshots so Tesseract reads small Latin & Arabic text sharply
+    const scale = bmp.width < 1300 ? Math.min(2.2, 1500 / Math.max(bmp.width, 1)) : 1;
+    const innerW = Math.round(bmp.width * scale);
+    const innerH = Math.round(bmp.height * scale);
+    const pad = 28; // White margin prevents edge-touching characters & borders from misreading
+    const w = innerW + pad * 2;
+    const h = innerH + pad * 2;
+
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    // Composite onto solid white background (helps transparent PNGs)
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
     ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.filter = "contrast(1.18)";
-    ctx.drawImage(bmp, 0, 0, w, h);
+    ctx.drawImage(bmp, pad, pad, innerW, innerH);
+
+    // Grayscale + auto dark-background inversion + gentle contrast stretch
+    const imgData = ctx.getImageData(pad, pad, innerW, innerH);
+    const d = imgData.data;
+    const totalPixels = innerW * innerH;
+    let sumLum = 0;
+    const hist = new Uint32Array(256);
+
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      sumLum += lum;
+      hist[lum]++;
+      d[i] = d[i + 1] = d[i + 2] = lum;
+    }
+
+    const avgLum = sumLum / Math.max(totalPixels, 1);
+    const shouldInvert = avgLum < 112; // Dark poster / dark mode screenshot -> dark text on white!
+
+    // Find 2nd and 98th percentile luminance for smooth contrast normalization
+    let lowCut = 0;
+    let highCut = 255;
+    let acc = 0;
+    const lowTarget = totalPixels * 0.02;
+    const highTarget = totalPixels * 0.98;
+    for (let v = 0; v < 256; v++) {
+      acc += hist[v];
+      if (acc >= lowTarget && lowCut === 0) lowCut = v;
+      if (acc >= highTarget) {
+        highCut = v;
+        break;
+      }
+    }
+    const span = Math.max(20, highCut - lowCut);
+
+    for (let i = 0; i < d.length; i += 4) {
+      let lum = d[i];
+      // Stretch contrast gently without destroying anti-aliased edges or Arabic harakat
+      lum = Math.max(0, Math.min(255, Math.round(((lum - lowCut) * 255) / span)));
+      if (shouldInvert) lum = 255 - lum;
+      d[i] = d[i + 1] = d[i + 2] = lum;
+    }
+
+    ctx.putImageData(imgData, pad, pad);
     const blob = await new Promise((res) => canvas.toBlob(res, "image/png"));
     return blob || file;
   } catch {
     return file;
   }
+}
+
+const COMMON_SHORT_WORDS = new Set([
+  "a", "i", "di", "ke", "dr", "yg", "ya", "no", "rp", "pt", "cv", "rt", "rw", "sd", "vs",
+  "of", "to", "in", "is", "it", "on", "at", "by", "or", "as", "an", "be", "we", "he", "do",
+  "go", "if", "my", "so", "up", "us", "am", "pm", "ii", "iv", "vi", "ix", "dan", "ini", "itu",
+  "ada", "apa", "tak", "nya", "the", "and", "for", "are", "but", "not", "you", "all", "can",
+]);
+
+function extractCleanOcrText(data, filterNoise) {
+  const rawText = (data?.text || "").trim();
+  const lines = Array.isArray(data?.lines) ? data.lines : [];
+  if (!filterNoise || !lines.length) {
+    return { text: rawText, removedNoise: 0, avgConfidence: Math.round(data?.confidence || 0) };
+  }
+
+  let removedNoise = 0;
+  const keptLines = [];
+  const keptWordConfs = [];
+
+  for (const line of lines) {
+    const words = Array.isArray(line.words) ? line.words : [];
+    const cleanedWords = [];
+    const lineConfs = [];
+
+    for (const w of words) {
+      let tok = (w.text || "").trim();
+      const conf = Number(w.confidence ?? 0);
+      if (!tok) continue;
+
+      // Strip decorative line-art / bar artifacts attached to tokens (e.g. "m——", "|_a")
+      tok = tok.replace(/[—–_=|~`^\\]{2,}/g, "").replace(/^[—–_|~`^\\]+|[—–_|~`^\\]+$/g, "").trim();
+      if (!tok) {
+        removedNoise++;
+        continue;
+      }
+
+      const hasArabic = /[\u0600-\u06FF]/.test(tok);
+      const alnum = tok.replace(/[^A-Za-z0-9\u0600-\u06FF]/g, "");
+      const letters = tok.replace(/[^A-Za-z\u0600-\u06FF]/g, "");
+
+      // Pure punctuation / symbol junk with no letters or digits
+      if (!alnum) {
+        removedNoise++;
+        continue;
+      }
+
+      if (hasArabic) {
+        // Keep genuine Arabic words (Tesseract scores Arabic ligatures a bit lower)
+        if (conf < 38 || letters.length === 0) {
+          removedNoise++;
+          continue;
+        }
+      } else {
+        const lower = alnum.toLowerCase();
+        const isListMarker = /^\d+[.)]$/.test(tok) || /^[A-Za-z][.)]$/.test(tok);
+        const isYearOrNum = /^\d{2,4}([.,/-]\d+)*$/.test(tok);
+        const letterRatio = alnum.length / tok.length;
+
+        if (letterRatio < 0.5 && !isListMarker) {
+          removedNoise++;
+          continue;
+        }
+
+        if (alnum.length === 1) {
+          // Single-character tokens are almost always logo/dot noise unless high-conf real word or list marker
+          if (!(isListMarker && conf >= 65) && !(COMMON_SHORT_WORDS.has(lower) && conf >= 82)) {
+            removedNoise++;
+            continue;
+          }
+        } else if (alnum.length <= 3 && !isYearOrNum && !isListMarker) {
+          const minConf = COMMON_SHORT_WORDS.has(lower) ? 55 : 78;
+          // Reject tiny weird consonant clusters or logo fragments like "Wy", "EK", "Tac" with shaky confidence
+          const hasVowel = /[aeiouyAEIOUY]/.test(letters);
+          if (conf < minConf || (!hasVowel && !COMMON_SHORT_WORDS.has(lower) && conf < 88)) {
+            removedNoise++;
+            continue;
+          }
+        } else if (conf < 54) {
+          removedNoise++;
+          continue;
+        }
+      }
+
+      cleanedWords.push(tok);
+      lineConfs.push(conf);
+    }
+
+    if (!cleanedWords.length) continue;
+
+    const lineText = cleanedWords.join(" ");
+    const lineAvg = lineConfs.reduce((a, b) => a + b, 0) / lineConfs.length;
+    const lineHasArabic = /[\u0600-\u06FF]/.test(lineText);
+    const lineLetters = lineText.replace(/[^A-Za-z\u0600-\u06FF]/g, "");
+
+    // Drop isolated 1-word graphic hallucinations sitting alone on a line (e.g. "Tac", "Wy", "EK")
+    if (
+      !lineHasArabic &&
+      cleanedWords.length === 1 &&
+      lineLetters.length <= 3 &&
+      !/^\d+[.)]?$/.test(lineText) &&
+      lineAvg < 88
+    ) {
+      removedNoise++;
+      continue;
+    }
+
+    // Drop very low confidence garbage lines
+    if (!lineHasArabic && lineAvg < 58 && cleanedWords.length <= 2) {
+      removedNoise += cleanedWords.length;
+      continue;
+    }
+
+    keptLines.push(lineText);
+    keptWordConfs.push(...lineConfs);
+  }
+
+  const finalText = keptLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const avgConfidence = keptWordConfs.length
+    ? Math.round(keptWordConfs.reduce((a, b) => a + b, 0) / keptWordConfs.length)
+    : Math.round(data?.confidence || 0);
+
+  return { text: finalText || rawText, removedNoise, avgConfidence };
 }
 
 function initImageOcr() {
@@ -955,6 +1124,9 @@ function initImageOcr() {
   const clearImgBtn = $("#ocrClearImgBtn");
   const runBtn = $("#ocrRunBtn");
   const langSelect = $("#ocrLangSelect");
+  const psmSelect = $("#ocrPsmSelect");
+  const filterNoiseCheck = $("#ocrFilterNoiseCheck");
+  const bestModelCheck = $("#ocrBestModelCheck");
   const autoRunCheck = $("#ocrAutoRunCheck");
   const enhanceCheck = $("#ocrEnhanceCheck");
   const progressWrap = $("#ocrProgressWrap");
@@ -1063,17 +1235,19 @@ function initImageOcr() {
     try {
       const Tesseract = await loadTesseractJs();
       const lang = langSelect.value || "ind+eng";
+      const psm = psmSelect.value || "3";
+      const useBest = bestModelCheck.checked;
       const sourceInput = await preprocessImageForOcr(currentFile, enhanceCheck.checked);
 
       const statusMap = {
         "loading tesseract core": "Memuat mesin OCR...",
         "initializing tesseract": "Menginisialisasi OCR...",
-        "loading language traineddata": `Mengunduh kamus bahasa (${lang})...`,
+        "loading language traineddata": `Mengunduh kamus ${useBest ? "HD " : ""}(${lang})...`,
         "initializing api": "Menyiapkan pembacaan...",
-        "recognizing text": "Membaca teks pada gambar...",
+        "recognizing text": "Memindai kata pada gambar...",
       };
 
-      const result = await Tesseract.recognize(sourceInput, lang, {
+      const workerOpts = {
         logger: (m) => {
           if (m.status) {
             statusLabel.textContent = statusMap[m.status] || m.status;
@@ -1084,13 +1258,29 @@ function initImageOcr() {
             progressFill.style.width = `${pct}%`;
           }
         },
-      });
+      };
+      if (useBest) {
+        workerOpts.langPath = "https://tessdata.projectnaptha.com/4.0.0_best";
+      }
 
-      let text = (result.data?.text || "").trim();
-      const conf = Math.round(result.data?.confidence || 0);
+      const worker = await Tesseract.createWorker(lang, 1, workerOpts);
+      let result;
+      try {
+        await worker.setParameters({
+          tessedit_pageseg_mode: psm,
+          preserve_interword_spaces: "1",
+        });
+        result = await worker.recognize(sourceInput);
+      } finally {
+        await worker.terminate();
+      }
+
+      const cleaned = extractCleanOcrText(result.data, filterNoiseCheck.checked);
+      const text = cleaned.text;
+      const conf = cleaned.avgConfidence;
       const hasArabic = /[\u0600-\u06FF]/.test(text);
 
-      outputArea.value = text || "(Tidak ada teks terbaca dari gambar ini — coba pilih bahasa yang sesuai atau pakai gambar yang lebih jelas.)";
+      outputArea.value = text || "(Tidak ada teks terbaca dari gambar ini — coba ubah Mode Tata Letak atau matikan filter noise.)";
 
       // Auto-optimize Arabic punctuation & spacing if Arabic text was detected
       if (hasArabic) {
@@ -1099,11 +1289,12 @@ function initImageOcr() {
       }
 
       const finalWords = outputArea.value.trim() ? outputArea.value.trim().split(/\s+/).length : 0;
-      resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • Akurasi OCR: ~${conf}%${hasArabic ? " • Teks Arab Dioptimalkan" : ""}`;
+      const noiseNote = cleaned.removedNoise > 0 ? ` • ${cleaned.removedNoise} noise grafis dibuang` : "";
+      resultStats.textContent = `${finalWords.toLocaleString("id-ID")} kata • Akurasi OCR: ~${conf}%${noiseNote}${hasArabic ? " • Arab Dioptimalkan" : ""}`;
       outputArea.setAttribute("dir", "auto");
       $$(".ocr-dir-btn").forEach((b) => b.classList.toggle("active", b.dataset.ocrDir === "auto"));
       resultWrap.classList.remove("hidden");
-      showToast("Teks dari gambar berhasil diambil!", "success");
+      showToast("Teks dari gambar berhasil diambil dengan bersih!", "success");
     } catch (err) {
       showToast(err.message || "Gagal membaca teks dari gambar.", "error");
     } finally {
