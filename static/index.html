@@ -735,7 +735,7 @@
           <div class="panel-header">
             <div>
               <h2>🎙️ Rekam, Transkrip Kuliah &amp; Kompres Audio</h2>
-              <p class="muted"><strong>Auto-Leveler Cerdas:</strong> Otomatis mendeteksi apakah dosen dekat mikrofon atau bersuara pelan/jauh dan menyeimbangkan volumenya otomatis — lalu mentranskrip seluruh pembicaraan secara utuh &amp; akurat per jeda kalimat begitu rekaman selesai.</p>
+              <p class="muted"><strong>Isolasi Suara AI (RNNoise):</strong> Otomatis menghapus kebisingan/noise ruangan (AC, kipas, desis, ketukan) sebelum memproses, menyisakan percakapan dosen yang jernih lalu mentranskrip semua ucapannya secara utuh.</p>
             </div>
           </div>
 
@@ -763,7 +763,7 @@
                     <span class="rec-dot"></span>
                     <span id="recStatusText">Siap merekam</span>
                   </div>
-                  <div id="recAutoGainBadge" class="badge badge-muted">🧠 Auto-Leveler Siap</div>
+                  <div id="recAutoGainBadge" class="badge badge-muted">✨ RNNoise Isolasi Suara Siap</div>
                 </div>
                 <div id="recTimer" class="rec-timer">00:00:00</div>
               </div>
@@ -797,7 +797,7 @@
                 <audio id="recAudioPlayer" controls></audio>
                 <div class="inline-btns" style="flex-wrap: wrap;">
                   <a id="recAudioDownload" class="btn btn-secondary btn-sm" download="rekaman-kuliah.webm">⬇️ Audio Asli</a>
-                  <button id="recCompressRecordedBtn" type="button" class="btn btn-secondary btn-sm">🗜️ Kompres MP3 Hemat</button>
+                  <button id="recCompressRecordedBtn" type="button" class="btn btn-secondary btn-sm">✨ Audio Bersih + Kompres MP3</button>
                   <button id="recTranscribeRecordedBtn" type="button" class="btn btn-secondary btn-sm">🔄 Transkrip Ulang</button>
                 </div>
               </div>
@@ -820,7 +820,7 @@
 
             <textarea id="recTranscriptArea" rows="10" dir="auto" class="input text-area-lg bidi-text" placeholder="Klik 'Mulai Rekam Kelas' saat dosen mulai menjelaskan. Setelah klik 'Selesai & Transkrip Semua', seluruh isi penjelasan dosen akan langsung diubah menjadi teks rapi & akurat di sini..."></textarea>
             <div id="recBrowserHint" class="muted tiny" style="margin-top: 8px;">
-              💡 <strong>Auto-Leveler Adaptif + Jeda Napas Alami:</strong> Tidak perlu atur sensitivitas manual — jika dosen dekat mic suara otomatis ditahan agar tidak pecah, jika dosen jauh/pelan suara otomatis diangkat (hingga 8x + FFmpeg 30x), dan audio dipotong tepat di jeda kalimat agar tidak ada kata yang hilang walau dosen bicara cepat!
+              💡 <strong>Alur Bersih 3-Tahap:</strong> 1) Merekam suara alami tanpa distorsi → 2) <strong>RNNoise AI</strong> menghapus noise/dengung ruangan dan hanya menyisakan percakapan manusia + <em>SpeechNorm</em> meratakan suara pelan secara lembut → 3) Memotong tepat di jeda napas alami agar seluruh penjelasan dosen terbaca lengkap!
             </div>
           </div>
 

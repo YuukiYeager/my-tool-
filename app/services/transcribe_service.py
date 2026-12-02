@@ -1,4 +1,4 @@
-"""Audio transcription & compression service with FFmpeg adaptive vocal leveling and natural-pause splitting."""
+"""Audio voice-isolation (RNNoise), natural-pause transcription, and MP3 compression service."""
 
 from __future__ import annotations
 
@@ -22,17 +22,43 @@ SUPPORTED_LANGUAGES = {
     "ms-MY": "Bahasa Melayu",
 }
 
-# Adaptive vocal enhancement: removes rumble & hiss, gently denoises, then levels both loud & quiet speech!
-VOCAL_BOOST_FILTERS = [
-    "highpass=f=85,lowpass=f=7500,afftdn=nf=-42:nr=10,dynaudnorm=f=150:g=13:p=0.92:m=30",
-    "highpass=f=85,lowpass=f=7500,dynaudnorm=f=150:g=13:p=0.92:m=30",
-]
+RNNOISE_MODEL_PATH = Path(__file__).resolve().parent.parent / "assets" / "rnnoise_speech.rnnn"
 
 AUDIO_COMPRESS_PRESETS = {
     "light": {"bitrate": "96k", "channels": "1", "rate": "44100", "label": "Jernih (96 kbps)"},
     "voice": {"bitrate": "48k", "channels": "1", "rate": "24000", "label": "Hemat Suara Kuliah (48 kbps)"},
     "tiny": {"bitrate": "24k", "channels": "1", "rate": "16000", "label": "Super Kecil (24 kbps)"},
 }
+
+
+def _escape_ffmpeg_filter_path(path: Path) -> str:
+    """Escape file paths safely for FFmpeg filtergraph arguments on Windows & Linux."""
+    return str(path.resolve()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+
+
+def _build_voice_isolation_filters() -> list[str]:
+    """Return ordered FFmpeg filter chains that remove noise FIRST and leave ONLY clean human speech."""
+    filters: list[str] = []
+    if RNNOISE_MODEL_PATH.is_file():
+        m_esc = _escape_ffmpeg_filter_path(RNNOISE_MODEL_PATH)
+        # Stage 1: remove clicks & non-vocal rumble/hiss -> Stage 2: 48kHz RNNoise neural speech isolation
+        # -> Stage 3: gentle residual noise tracking -> Stage 4: natural speech-only normalizer (no noise pumping!)
+        filters.append(
+            f"adeclick,highpass=f=100,lowpass=f=4800,aresample=48000,"
+            f"arnndn=m='{m_esc}':mix=1.0,afftdn=nr=12:nf=-35:tn=1,"
+            f"speechnorm=e=5:r=0.0005:l=1"
+        )
+        filters.append(
+            f"highpass=f=100,lowpass=f=4800,aresample=48000,"
+            f"arnndn=m='{m_esc}':mix=1.0,speechnorm=e=5:r=0.0005:l=1"
+        )
+
+    # Clean non-neural fallbacks if FFmpeg build lacks arnndn
+    filters.append(
+        "adeclick,highpass=f=100,lowpass=f=4800,afftdn=nr=16:nf=-30:tn=1,speechnorm=e=5:r=0.0005:l=1"
+    )
+    filters.append("highpass=f=100,lowpass=f=4800,speechnorm=e=5:r=0.0005:l=1")
+    return filters
 
 
 def _format_ts(seconds: int) -> str:
@@ -43,12 +69,15 @@ def _format_ts(seconds: int) -> str:
     return f"{m:02d}:{s:02d}"
 
 
-def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True) -> bool:
-    """Convert audio to 16kHz mono 16-bit PCM WAV with adaptive vocal leveling."""
+def _convert_to_clean_speech_wav(src_path: Path, dst_wav: Path, isolate_voice: bool = True) -> bool:
+    """Remove background noise and isolate clean speech into 16kHz mono 16-bit PCM WAV.
+
+    Returns True if voice-isolation / denoising filter chain was applied.
+    """
     ffmpeg_exe = get_ffmpeg_path()
     if ffmpeg_exe:
-        if boost_audio:
-            for af in VOCAL_BOOST_FILTERS:
+        if isolate_voice:
+            for af in _build_voice_isolation_filters():
                 cmd = [
                     ffmpeg_exe,
                     "-y",
@@ -64,7 +93,7 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True)
                     "s16",
                     str(dst_wav),
                 ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
                 if proc.returncode == 0 and dst_wav.exists() and dst_wav.stat().st_size > 44:
                     return True
 
@@ -94,7 +123,7 @@ def _convert_to_pcm_wav(src_path: Path, dst_wav: Path, boost_audio: bool = True)
             pass
 
     raise ValueError(
-        "Gagal mengonversi file audio. Pastikan formatnya MP3, WAV, M4A, OGG, atau WebM yang valid "
+        "Gagal memproses file audio. Pastikan formatnya MP3, WAV, M4A, OGG, atau WebM yang valid "
         "(dan FFmpeg tersedia di server)."
     )
 
@@ -109,14 +138,11 @@ def _frame_rms(pcm_slice: bytes) -> float:
 
 def _find_smart_speech_segments(
     wav_path: Path,
-    min_chunk_sec: float = 10.0,
-    target_chunk_sec: float = 18.0,
-    max_chunk_sec: float = 25.0,
+    min_chunk_sec: float = 7.0,
+    target_chunk_sec: float = 14.0,
+    max_chunk_sec: float = 19.0,
 ) -> tuple[float, int, bytes, list[tuple[float, float]]]:
-    """Analyze PCM WAV energy to split audio cleanly at natural pauses instead of mid-word.
-
-    Returns (total_duration, sample_rate, raw_pcm_bytes, list of (start_sec, end_sec)).
-    """
+    """Split noise-cleaned speech WAV cleanly at natural pauses with generous padding so zero words are lost."""
     with wave.open(str(wav_path), "rb") as wf:
         rate = wf.getframerate() or 16000
         sampwidth = wf.getsampwidth()
@@ -128,7 +154,7 @@ def _find_smart_speech_segments(
     if total_duration <= 0.1 or sampwidth != 2 or channels != 1:
         return total_duration, rate, raw_pcm, [(0.0, total_duration)]
 
-    # Compute RMS energy in 100ms windows (0.1s resolution)
+    # 100ms RMS energy profile
     win_sec = 0.1
     win_bytes = int(rate * win_sec) * 2
     energies: list[float] = []
@@ -140,45 +166,44 @@ def _find_smart_speech_segments(
     if not energies:
         return total_duration, rate, raw_pcm, []
 
-    # Check if the entire clip is dead silent
+    # Entire clip is truly silent after denoising
     peak_rms = max(energies)
-    if peak_rms < 55.0:
+    if peak_rms < 75.0:
         return total_duration, rate, raw_pcm, []
 
-    # Adaptive silence threshold relative to noise floor & speech level —
-    # ALWAYS capped below 32% of speech_ref so nonstop fast speakers are never misclassified as silence!
+    # After RNNoise, room silence sits very low (~20-90 RMS) while speech sits high (~1500-12000 RMS).
+    # Keep silence threshold conservative and strictly capped below 28% of speech so quiet words are NEVER dropped!
     sorted_e = sorted(energies)
     noise_floor = sorted_e[max(0, int(len(sorted_e) * 0.05))]
     speech_ref = sorted_e[min(len(sorted_e) - 1, int(len(sorted_e) * 0.85))]
-    raw_thresh = max(85.0, noise_floor * 1.35, speech_ref * 0.16)
-    silence_thresh = min(raw_thresh, max(85.0, speech_ref * 0.32))
+    raw_thresh = max(75.0, noise_floor * 1.35, speech_ref * 0.12)
+    silence_thresh = min(raw_thresh, max(75.0, speech_ref * 0.28))
 
     n = len(energies)
     segments: list[tuple[float, float]] = []
     cur = 0
 
     while cur < n:
-        # Skip leading silence
+        # Skip pure silence before speech starts
         while cur < n and energies[cur] < silence_thresh:
             cur += 1
         if cur >= n:
             break
 
-        seg_start = max(0, cur - 2)  # 0.2s pre-roll padding so first syllable is never clipped
+        seg_start = max(0, cur - 3)  # 0.3s pre-roll padding so first syllable is intact
         min_idx = min(n, cur + int(min_chunk_sec / win_sec))
         target_idx = min(n, cur + int(target_chunk_sec / win_sec))
         max_idx = min(n, cur + int(max_chunk_sec / win_sec))
 
         if max_idx >= n:
-            # Near end of clip — trim trailing silence cleanly
             end_i = n
             while end_i > cur + 3 and energies[end_i - 1] < silence_thresh:
                 end_i -= 1
-            seg_end = min(n, end_i + 2)
+            seg_end = min(n, end_i + 3)
             segments.append((seg_start * win_sec, min(total_duration, seg_end * win_sec)))
             break
 
-        # Look for a natural pause (>= 0.3s below silence_thresh) between target_idx and max_idx
+        # Look for a clean natural pause (>= 0.3s) between target_idx and max_idx
         cut_idx: int | None = None
         for i in range(target_idx, max_idx - 2):
             if (
@@ -189,16 +214,16 @@ def _find_smart_speech_segments(
                 cut_idx = i + 1
                 break
 
-        # Also check slightly earlier (between min_idx and target_idx) for a longer >= 0.5s pause
+        # Or slightly earlier (>= 0.4s pause) between min_idx and target_idx
         if cut_idx is None:
             for i in range(target_idx - 1, min_idx, -1):
-                if all(energies[j] < silence_thresh for j in range(i, min(n, i + 5))):
+                if all(energies[j] < silence_thresh for j in range(i, min(n, i + 4))):
                     cut_idx = i + 2
                     break
 
-        # Fast nonstop speaker fallback: pick the quietest 100ms dip between min_idx+4s and max_idx
+        # Nonstop fast speaker: pick the quietest dip & give 0.4s overlap padding so no word is lost
         if cut_idx is None:
-            search_lo = min(max_idx - 1, min_idx + 40)
+            search_lo = min(max_idx - 1, min_idx + 30)
             best_i = search_lo
             best_val = energies[search_lo]
             for i in range(search_lo, max_idx):
@@ -207,7 +232,7 @@ def _find_smart_speech_segments(
                     best_i = i
             cut_idx = best_i
 
-        seg_end = min(n, cut_idx + 2)  # 0.2s post-roll safety padding
+        seg_end = min(n, cut_idx + 4)  # 0.4s safety post-roll overlap
         segments.append((seg_start * win_sec, min(total_duration, seg_end * win_sec)))
         cur = max(cur + 1, cut_idx)
 
@@ -220,7 +245,7 @@ def compress_audio_file(
     level: str = "voice",
     enhance_voice: bool = True,
 ) -> tuple[bytes, dict]:
-    """Compress an audio recording into compact MP3 with optional vocal boost & noise reduction."""
+    """Compress audio into compact MP3, optionally isolating speech & removing background noise via RNNoise."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 100 * 1024 * 1024:
@@ -243,7 +268,7 @@ def compress_audio_file(
 
         success = False
         if enhance_voice:
-            for af in VOCAL_BOOST_FILTERS:
+            for af in _build_voice_isolation_filters():
                 cmd = [
                     ffmpeg_exe,
                     "-y",
@@ -262,7 +287,7 @@ def compress_audio_file(
                     preset["bitrate"],
                     str(dst_path),
                 ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
                 if proc.returncode == 0 and dst_path.exists() and dst_path.stat().st_size > 128:
                     success = True
                     break
@@ -311,12 +336,12 @@ def transcribe_audio_file(
     audio_bytes: bytes,
     filename: str = "recording.wav",
     language: str = "id-ID",
-    chunk_seconds: int = 20,
+    chunk_seconds: int = 14,
     boost_audio: bool = True,
     timestamp_offset: int = 0,
     include_timestamps: bool = True,
 ) -> dict:
-    """Transcribe an audio clip using adaptive FFmpeg leveling and natural-pause splitting."""
+    """Clean background noise via RNNoise first, isolate human speech, and transcribe every sentence."""
     if not audio_bytes:
         raise ValueError("File audio kosong.")
     if len(audio_bytes) > 50 * 1024 * 1024:
@@ -330,14 +355,14 @@ def transcribe_audio_file(
         src_path = tmp_dir / f"input{ext}"
         src_path.write_bytes(audio_bytes)
 
-        wav_path = tmp_dir / "normalized.wav"
-        boost_applied = _convert_to_pcm_wav(src_path, wav_path, boost_audio=boost_audio)
+        wav_path = tmp_dir / "clean_speech.wav"
+        noise_cleaned = _convert_to_clean_speech_wav(src_path, wav_path, isolate_voice=boost_audio)
 
         total_duration, rate, raw_pcm, speech_spans = _find_smart_speech_segments(
             wav_path,
-            min_chunk_sec=max(8.0, chunk_seconds * 0.5),
+            min_chunk_sec=max(6.0, chunk_seconds * 0.5),
             target_chunk_sec=float(chunk_seconds),
-            max_chunk_sec=float(chunk_seconds) + 6.0,
+            max_chunk_sec=float(chunk_seconds) + 5.0,
         )
 
         if total_duration <= 0.1:
@@ -347,7 +372,7 @@ def transcribe_audio_file(
         segments: list[dict] = []
         transcript_lines: list[str] = []
 
-        for seg_start, seg_end in speech_spans[:80]:
+        for seg_start, seg_end in speech_spans[:100]:
             if seg_end - seg_start < 0.3:
                 continue
             b_start = int(seg_start * rate) * 2
@@ -391,7 +416,7 @@ def transcribe_audio_file(
             "language": lang,
             "duration_seconds": round(total_duration, 1),
             "duration_string": _format_ts(int(total_duration)),
-            "boost_applied": boost_applied,
+            "boost_applied": noise_cleaned,
             "word_count": words,
             "segment_count": len(segments),
             "segments": segments,

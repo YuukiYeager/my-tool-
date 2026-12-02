@@ -1690,25 +1690,21 @@ function initLectureRecorder() {
   let isPaused = false;
   let isTranscribing = false;
 
-  // Real-time Adaptive Auto-Leveler DSP state
+  // Clean monitor state (read-only analyser — keeps recorded audio 100% natural & undistorted
+  // so server RNNoise neural denoiser can cleanly strip noise and isolate ONLY human speech!)
   let rawStream = null;
-  let leveledStream = null;
   let audioCtx = null;
-  let rawAnalyser = null;
-  let outAnalyser = null;
-  let gainNode = null;
-  let currentGain = 2.0;
-  let agcInterval = null;
+  let analyser = null;
+  let levelInterval = null;
   let meterRaf = null;
 
-  // Full continuous recorder (for playback & download)
+  // Full continuous clean recorder (128kbps Opus for crisp playback & RNNoise cleanup)
   let fullRecorder = null;
   let fullAudioChunks = [];
   let lastAudioBlob = null;
   let lastAudioUrl = null;
 
-  // Clean 60-second self-contained segments (so even 1-2 hour lectures transcribe
-  // cleanly with zero timeout/size errors on Lokal, Render, AND Vercel!)
+  // Clean 60-second self-contained segments for high-accuracy chunked transcription
   let segRecorder = null;
   let segRotateTimer = null;
   let recordedSegments = []; // [{ blob, startSec }]
@@ -1736,143 +1732,86 @@ function initLectureRecorder() {
     return "";
   }
 
-  /**
-   * Real-Time Adaptive Auto-Leveler (Noise-Gated Studio AGC):
-   * - Measures raw incoming mic RMS BEFORE gain every 120ms.
-   * - Close/loud speaker -> lowers gain smoothly (0.75x - 1.3x) so voice stays crisp, never clips.
-   * - Quiet/distant speaker -> smoothly lifts gain up to 8.0x + studio compressor!
-   * - Silence -> freezes gain so AC/fan room noise is never pumped up!
-   */
-  function setupAdaptiveAudioChain(stream) {
+  function setupCleanMicMonitor(stream) {
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
 
-      // Measure raw input level BEFORE gain to detect near vs far speaker
-      rawAnalyser = audioCtx.createAnalyser();
-      rawAnalyser.fftSize = 512;
-
-      const highpass = audioCtx.createBiquadFilter();
-      highpass.type = "highpass";
-      highpass.frequency.value = 85;
-
-      const presence = audioCtx.createBiquadFilter();
-      presence.type = "peaking";
-      presence.frequency.value = 2500;
-      presence.Q.value = 1.0;
-      presence.gain.value = 3.5;
-
-      currentGain = 2.0;
-      gainNode = audioCtx.createGain();
-      gainNode.gain.value = currentGain;
-
-      // Brickwall safety compressor so sudden claps/coughs never clip even at 8x boost
-      const compressor = audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -20;
-      compressor.knee.value = 16;
-      compressor.ratio.value = 10;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.16;
-
-      outAnalyser = audioCtx.createAnalyser();
-      outAnalyser.fftSize = 256;
-
-      const dest = audioCtx.createMediaStreamDestination();
-
-      source.connect(rawAnalyser);
-      source.connect(highpass);
-      highpass.connect(presence);
-      presence.connect(gainNode);
-      gainNode.connect(compressor);
-      compressor.connect(outAnalyser);
-      compressor.connect(dest);
-
-      // Adaptive AGC loop (runs every 120ms)
-      const timeData = new Float32Array(rawAnalyser.fftSize);
-      const TARGET_RMS = 0.15; // Studio -16.5 dBFS broadcast vocal target
-      const NOISE_GATE_RMS = 0.0045; // Below this = room silence (hold gain, don't pump AC hum)
-
-      agcInterval = setInterval(() => {
-        if (!isRecording || isPaused || !rawAnalyser || !gainNode || !audioCtx) return;
-        rawAnalyser.getFloatTimeDomainData(timeData);
+      const timeData = new Float32Array(analyser.fftSize);
+      levelInterval = setInterval(() => {
+        if (!isRecording || isPaused || !analyser) return;
+        analyser.getFloatTimeDomainData(timeData);
         let sumSq = 0;
         for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
-        const rawRms = Math.sqrt(sumSq / timeData.length);
+        const rms = Math.sqrt(sumSq / timeData.length);
 
-        if (rawRms < NOISE_GATE_RMS) {
-          autoGainBadge.textContent = `🤫 Hening • Standby (Auto ${currentGain.toFixed(1)}x)`;
-          return;
-        }
-
-        // Compute ideal gain to bring rawRms cleanly to TARGET_RMS
-        const desiredGain = Math.max(0.75, Math.min(8.0, TARGET_RMS / rawRms));
-        // Attack fast if speaker suddenly gets loud (avoid clipping), lift smoothly if quiet
-        const alpha = desiredGain < currentGain ? 0.35 : 0.16;
-        currentGain = currentGain + (desiredGain - currentGain) * alpha;
-        gainNode.gain.setTargetAtTime(currentGain, audioCtx.currentTime, 0.06);
-
-        if (rawRms >= 0.13) {
-          autoGainBadge.textContent = `🎙️ Suara Dekat / Lantang • Auto ${currentGain.toFixed(1)}x`;
-        } else if (rawRms >= 0.04) {
-          autoGainBadge.textContent = `🎙️ Suara Normal • Auto ${currentGain.toFixed(1)}x`;
+        if (rms < 0.004) {
+          autoGainBadge.textContent = "🤫 Hening • RNNoise Siap Hapus Noise";
+        } else if (rms >= 0.13) {
+          autoGainBadge.textContent = "🎙️ Suara Dekat / Jelas • Rekam Bersih";
+        } else if (rms >= 0.035) {
+          autoGainBadge.textContent = "🎙️ Suara Normal • Isolasi Vokal Aktif";
         } else {
-          autoGainBadge.textContent = `🔊 Suara Pelan / Jauh • Auto-Boost ${currentGain.toFixed(1)}x`;
+          autoGainBadge.textContent = "🔊 Suara Pelan Terdeteksi • RNNoise + SpeechNorm Siap";
         }
-      }, 120);
+      }, 150);
 
-      // Output level visualizer
-      const freqData = new Uint8Array(outAnalyser.frequencyBinCount);
+      const freqData = new Uint8Array(analyser.frequencyBinCount);
       const tick = () => {
         if (!isRecording || isPaused) {
           meterFill.style.width = "0%";
           if (isRecording) meterRaf = requestAnimationFrame(tick);
           return;
         }
-        outAnalyser.getByteFrequencyData(freqData);
+        analyser.getByteFrequencyData(freqData);
         const avg = freqData.reduce((a, b) => a + b, 0) / freqData.length;
-        const pct = Math.min(100, Math.round((avg / 60) * 100));
+        const pct = Math.min(100, Math.round((avg / 55) * 100));
         meterFill.style.width = `${pct}%`;
         meterRaf = requestAnimationFrame(tick);
       };
       tick();
-
-      return dest.stream;
     } catch {
-      return stream;
+      /* ignore monitor errors */
     }
   }
 
-  function stopAdaptiveAudioChain() {
-    if (agcInterval) {
-      clearInterval(agcInterval);
-      agcInterval = null;
+  function stopMicMonitor() {
+    if (levelInterval) {
+      clearInterval(levelInterval);
+      levelInterval = null;
     }
     if (meterRaf) {
       cancelAnimationFrame(meterRaf);
       meterRaf = null;
     }
     meterFill.style.width = "0%";
-    gainNode = null;
-    rawAnalyser = null;
-    outAnalyser = null;
+    analyser = null;
     if (audioCtx) {
       audioCtx.close().catch(() => {});
       audioCtx = null;
     }
   }
 
-  /* ---- 60-Second Self-Contained Segment Recorder (Safe for 1-2 Hour Lectures) ---- */
+  /* ---- 60-Second Self-Contained Clean Audio Segments ---- */
   function startSegmentCycle() {
-    if (!isRecording || isPaused || !leveledStream) return;
+    if (!isRecording || isPaused || !rawStream) return;
 
     const mime = pickRecorderMime();
     const localChunks = [];
     const segStartSec = elapsedSeconds;
 
     try {
-      segRecorder = mime ? new MediaRecorder(leveledStream, { mimeType: mime }) : new MediaRecorder(leveledStream);
+      const recOpts = mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 };
+      segRecorder = new MediaRecorder(rawStream, recOpts);
     } catch {
-      return;
+      try {
+        segRecorder = new MediaRecorder(rawStream);
+      } catch {
+        return;
+      }
     }
 
     segRecorder.ondataavailable = (e) => {
@@ -1889,7 +1828,6 @@ function initLectureRecorder() {
     };
 
     segRecorder.start();
-    // Seal each clean segment every 60s so payloads stay tiny (~350KB) for accurate server STT
     segRotateTimer = setTimeout(() => {
       if (segRecorder && segRecorder.state === "recording") {
         segRecorder.stop();
@@ -1955,7 +1893,7 @@ function initLectureRecorder() {
       for (let i = 0; i < segmentsToRun.length; i++) {
         const seg = segmentsToRun[i];
         const pct = Math.round(((i) / segmentsToRun.length) * 100);
-        progressLabel.textContent = `Menguatkan suara & mentranskrip bagian ${i + 1} dari ${segmentsToRun.length}...`;
+        progressLabel.textContent = `Menghapus noise (RNNoise) & mentranskrip bagian ${i + 1} dari ${segmentsToRun.length}...`;
         progressPct.textContent = `${pct}%`;
         progressFill.style.width = `${Math.max(8, pct)}%`;
 
@@ -2038,12 +1976,13 @@ function initLectureRecorder() {
     audioWrap.classList.add("hidden");
     progressWrap.classList.add("hidden");
 
-    leveledStream = setupAdaptiveAudioChain(rawStream);
+    setupCleanMicMonitor(rawStream);
 
-    // Full continuous recording for audio playback & MP3 compression
+    // Full clean recording (128kbps Opus) so RNNoise receives pristine natural audio
     try {
       const mime = pickRecorderMime();
-      fullRecorder = mime ? new MediaRecorder(leveledStream, { mimeType: mime }) : new MediaRecorder(leveledStream);
+      const recOpts = mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 };
+      fullRecorder = new MediaRecorder(rawStream, recOpts);
       fullRecorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) fullAudioChunks.push(e.data);
       };
@@ -2069,7 +2008,7 @@ function initLectureRecorder() {
     statusPill.classList.remove("paused");
     statusPill.classList.add("recording");
     statusText.textContent = "Sedang Merekam Kelas...";
-    autoGainBadge.textContent = "🧠 Auto-Leveler Memantau Suara...";
+    autoGainBadge.textContent = "🧠 Rekam Bersih • RNNoise Siap";
     startBtn.classList.add("hidden");
     pauseBtn.classList.remove("hidden");
     pauseBtn.textContent = "⏸️ Jeda";
@@ -2155,10 +2094,9 @@ function initLectureRecorder() {
       rawStream.getTracks().forEach((t) => t.stop());
       rawStream = null;
     }
-    leveledStream = null;
-    stopAdaptiveAudioChain();
+    stopMicMonitor();
 
-    // Automatically transcribe the full adaptive-leveled recording with natural-pause splitting!
+    // Automatically remove noise (RNNoise) and transcribe every word!
     await transcribeRecordedSegments();
   }
 

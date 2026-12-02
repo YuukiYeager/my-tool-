@@ -408,7 +408,7 @@ async def api_transcribe_audio(
             content,
             file.filename or "recording.wav",
             language,
-            22,
+            14,
             boost_audio,
             timestamp_offset,
             include_timestamps,
