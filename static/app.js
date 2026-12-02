@@ -1,7 +1,7 @@
 /* MyTool — Student Utility Hub Frontend Logic */
 
 const TOOL_TITLES = {
-  dashboard: "Beranda",
+  dashboard: "MyTool",
   "pdf-merge": "Gabung PDF",
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
