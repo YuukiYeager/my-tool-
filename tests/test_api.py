@@ -10,7 +10,12 @@ from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 
 from app.main import app
-from app.services.media_service import detect_platform, is_story_url, normalize_cookies_to_netscape
+from app.services.media_service import (
+    detect_platform,
+    get_server_cookies_txt,
+    is_story_url,
+    normalize_cookies_to_netscape,
+)
 
 
 def _request(method: str, url: str, **kwargs) -> httpx.Response:
@@ -174,3 +179,16 @@ def test_normalize_json_cookies_to_netscape() -> None:
     netscape = normalize_cookies_to_netscape(sample_json)
     assert netscape.startswith("# Netscape HTTP Cookie File")
     assert ".instagram.com\tTRUE\t/\tTRUE\t1900000000\tsessionid\tabc123" in netscape
+
+
+def test_server_cookies_from_env_base64(monkeypatch) -> None:
+    import base64
+
+    raw = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\ttest123\n"
+    b64 = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+    monkeypatch.delenv("MYTOOL_COOKIES_FILE", raising=False)
+    monkeypatch.delenv("MYTOOL_COOKIES_TXT", raising=False)
+    monkeypatch.setenv("MYTOOL_COOKIES_B64", b64)
+    loaded = get_server_cookies_txt()
+    assert loaded is not None
+    assert "SID\ttest123" in loaded

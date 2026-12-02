@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -87,6 +88,52 @@ def has_yt_dlp_ejs() -> bool:
         return True
     except Exception:
         return False
+
+
+def get_server_cookies_txt() -> str | None:
+    """Load optional server-side fallback cookies from environment / secret file.
+
+    Supported env vars (never commit secrets to git):
+    - MYTOOL_COOKIES_FILE: path to a secret file (e.g. /etc/secrets/cookies.txt on Render)
+    - MYTOOL_COOKIES_B64 : base64-encoded cookies.txt content
+    - MYTOOL_COOKIES_TXT : raw cookies.txt content
+    """
+    file_env = os.getenv("MYTOOL_COOKIES_FILE", "").strip()
+    if file_env:
+        p = Path(file_env)
+        if p.is_file():
+            try:
+                content = p.read_text(encoding="utf-8", errors="ignore").strip()
+                if content:
+                    return content
+            except OSError:
+                pass
+
+    b64_env = os.getenv("MYTOOL_COOKIES_B64", "").strip()
+    if b64_env:
+        try:
+            decoded = base64.b64decode(b64_env).decode("utf-8", errors="ignore").strip()
+            if decoded:
+                return decoded
+        except Exception:
+            pass
+
+    raw_env = os.getenv("MYTOOL_COOKIES_TXT", "").strip()
+    if raw_env:
+        return raw_env
+
+    return None
+
+
+def has_server_cookies() -> bool:
+    """Return True if server-side fallback cookies are configured via env/secret file."""
+    return get_server_cookies_txt() is not None
+
+
+def get_proxy_url() -> str | None:
+    """Return optional proxy URL from MYTOOL_PROXY env var for cloud deployments."""
+    proxy = os.getenv("MYTOOL_PROXY", "").strip()
+    return proxy or None
 
 
 def detect_platform(url: str) -> str:
@@ -218,6 +265,10 @@ def _build_base_ydl_opts(
         opts["js_runtimes"] = js_runtimes
         if not has_yt_dlp_ejs():
             opts["remote_components"] = ["ejs:github"]
+
+    proxy_url = get_proxy_url()
+    if proxy_url:
+        opts["proxy"] = proxy_url
 
     if yt_clients and _is_youtube_url(url):
         opts["extractor_args"] = {"youtube": {"player_client": yt_clients}}
@@ -411,7 +462,10 @@ def inspect_media(
 ) -> dict:
     """Fetch metadata for YouTube, Shorts, IG, TikTok, FB, X, Stories, etc."""
     valid_url = validate_url(url)
-    cookie_dir, cookie_file = _write_temp_cookie_file(cookies_txt)
+    effective_cookies_txt = cookies_txt if (cookies_txt and cookies_txt.strip()) else (
+        None if cookies_browser else get_server_cookies_txt()
+    )
+    cookie_dir, cookie_file = _write_temp_cookie_file(effective_cookies_txt)
     strategies = _build_attempt_strategies(valid_url, cookies_browser, cookie_file)
 
     info = None
@@ -534,9 +588,12 @@ def download_media(
     temp_dir = Path(tempfile.mkdtemp(prefix="mytool_media_"))
     cookie_file: Path | None = None
 
-    if cookies_txt and cookies_txt.strip():
+    effective_cookies_txt = cookies_txt if (cookies_txt and cookies_txt.strip()) else (
+        None if cookies_browser else get_server_cookies_txt()
+    )
+    if effective_cookies_txt and effective_cookies_txt.strip():
         cookie_file = temp_dir / "_cookies.txt"
-        cookie_file.write_text(cookies_txt, encoding="utf-8")
+        cookie_file.write_text(normalize_cookies_to_netscape(effective_cookies_txt), encoding="utf-8")
 
     strategies = _build_attempt_strategies(valid_url, cookies_browser, cookie_file)
 

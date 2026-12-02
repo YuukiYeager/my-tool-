@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+run.bat
+*.log
+tmp
+temp
+.env
+.env.*

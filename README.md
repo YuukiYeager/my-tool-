@@ -39,6 +39,25 @@ uv run python -m uvicorn app.main:app --reload
 Atau di Windows, cukup klik dua kali file `run.bat`, lalu buka browser ke:
 👉 **http://127.0.0.1:8000**
 
+## 🌐 Deploy Online (Render / Railway / Koyeb / Docker)
+
+Repository ini sudah dilengkapi **`Dockerfile`** & **`render.yaml`** yang otomatis memasang **Python 3.12 + FFmpeg + Deno + Node.js + `yt-dlp[default]`** di server cloud.
+
+### Opsi 1: Deploy di Render (Gratis, 1-Klik via Docker)
+1. Buka [render.com](https://render.com) → **New +** → **Web Service** → hubungkan repo GitHub ini.
+2. Pastikan **Language / Runtime** dipilih **Docker** (otomatis membaca `Dockerfile` & `render.yaml`).
+3. Klik **Deploy**. Setelah live, cek `/api/health` untuk memastikan `"ffmpeg_available": true` dan `"js_runtimes": ["deno", "node"]`.
+
+### 🔐 Agar Download YouTube Lancar di Server Cloud (Mengatasi Anti-Bot IP Datacenter)
+IP server cloud (Render/Railway/VPS) sering terkena verifikasi *"Sign in to confirm you're not a bot"* oleh YouTube. Agar pengunjung website online Anda tetap bisa download YouTube tanpa unggah cookie sendiri:
+1. Login ke `youtube.com` di jendela **Incognito/Private** browser Anda, lalu ekspor cookie dengan ekstensi **Get cookies.txt LOCALLY** (pastikan domain `.youtube.com` ikut terekspor), lalu **langsung tutup** jendela Incognito tersebut agar cookie tidak cepat kedaluwarsa.
+2. **Jangan pernah commit file cookie ke GitHub!** Simpan secara rahasia di dashboard hosting Anda lewat salah satu cara berikut:
+   - **Render Secret Files (Rekomendasi):** masuk ke *Environment → Secret Files* → buat file bernama `cookies.txt` berisi isi file cookie Anda, lalu tambahkan Environment Variable:
+     - `MYTOOL_COOKIES_FILE` = `/etc/secrets/cookies.txt`
+   - **Railway / Koyeb / VPS (Environment Variable):** encode isi `cookies.txt` ke Base64 lalu pasang:
+     - `MYTOOL_COOKIES_B64` = `<hasil-base64>`
+   - *(Opsional)* Jika ingin meneruskan trafik lewat proxy residensial, tambahkan `MYTOOL_PROXY` = `socks5://...` atau `http://...`.
+
 ## 🧪 Menjalankan Pengujian
 ```bash
 uv run python -m pytest

@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: mytool-student-hub
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
