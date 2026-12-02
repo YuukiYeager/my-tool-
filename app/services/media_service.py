@@ -47,14 +47,46 @@ def get_deno_path() -> str | None:
     return None
 
 
+def get_js_runtimes() -> dict[str, dict[str, str]]:
+    """Detect all available JS runtimes for yt-dlp EJS (deno, node, bun, quickjs)."""
+    runtimes: dict[str, dict[str, str]] = {}
+
+    deno_exe = get_deno_path()
+    if deno_exe:
+        runtimes["deno"] = {"path": deno_exe}
+
+    for rt_name, bins in (
+        ("node", ("node", "nodejs")),
+        ("bun", ("bun",)),
+        ("quickjs", ("qjs", "quickjs")),
+    ):
+        for b in bins:
+            found = shutil.which(b)
+            if found:
+                runtimes[rt_name] = {"path": found}
+                break
+
+    return runtimes
+
+
 def has_ffmpeg() -> bool:
     """Return True if ffmpeg (system or bundled) is available."""
     return get_ffmpeg_path() is not None
 
 
 def has_deno() -> bool:
-    """Return True if deno JS runtime (system or bundled) is available."""
-    return get_deno_path() is not None
+    """Return True if deno or any supported JS runtime is available."""
+    return len(get_js_runtimes()) > 0
+
+
+def has_yt_dlp_ejs() -> bool:
+    """Return True if yt_dlp_ejs package is installed."""
+    try:
+        import yt_dlp_ejs  # noqa: F401
+
+        return True
+    except Exception:
+        return False
 
 
 def detect_platform(url: str) -> str:
@@ -111,11 +143,22 @@ def is_story_url(url: str) -> bool:
 
 
 def validate_url(url: str) -> str:
-    """Ensure the URL is a valid HTTP(S) URL."""
+    """Ensure the URL is a valid HTTP(S) URL and clean YouTube Mix/Radio query noise."""
     cleaned = url.strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("URL tidak valid. Pastikan dimulai dengan https:// atau http://")
+
+    # Strip YouTube Radio/Mix params (&list=RD...&start_radio=1) on single watch URLs
+    host = (parsed.hostname or "").lower()
+    if "youtube.com" in host and parsed.path == "/watch" and parsed.query:
+        from urllib.parse import parse_qs, urlencode, urlunparse
+
+        qs = parse_qs(parsed.query)
+        if "v" in qs and qs["v"]:
+            clean_query = urlencode({"v": qs["v"][0]})
+            cleaned = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", clean_query, ""))
+
     return cleaned
 
 
@@ -170,9 +213,11 @@ def _build_base_ydl_opts(
     if ffmpeg_exe:
         opts["ffmpeg_location"] = ffmpeg_exe
 
-    deno_exe = get_deno_path()
-    if deno_exe:
-        opts["js_runtimes"] = {"deno": {"path": deno_exe}}
+    js_runtimes = get_js_runtimes()
+    if js_runtimes:
+        opts["js_runtimes"] = js_runtimes
+        if not has_yt_dlp_ejs():
+            opts["remote_components"] = ["ejs:github"]
 
     if yt_clients and _is_youtube_url(url):
         opts["extractor_args"] = {"youtube": {"player_client": yt_clients}}
@@ -227,10 +272,11 @@ def _build_attempt_strategies(
     if _is_youtube_url(url):
         if has_cookie:
             return [
-                (False, None),                    # Default + Deno (up to 4K)
+                (False, None),                    # Default + JS runtime (up to 4K)
                 (False, ["visionos"]),            # PO-token-free, JS-free, up to 4K
                 (False, ["ios_producer"]),        # PO-token-free, JS-free, up to 1080p
                 (True, ["tv_samsung"]),           # Supports cookies WITHOUT PO Token (up to 4K)!
+                (True, ["mweb"]),                 # Cookie-supported mobile web fallback
                 (True, None),                     # Default with user cookies
                 (False, ["tv_samsung"]),          # Cookieless tv_samsung (up to 4K)
                 (False, ["android_vr", "mweb"]),  # Mobile fallback
@@ -260,12 +306,15 @@ def _friendly_error(exc: Exception, url: str) -> str:
         short_raw = short_raw[:220] + "..."
     low = raw.lower()
 
+    runtimes = list(get_js_runtimes().keys())
+    diag = f"[Server: ffmpeg={'OK' if has_ffmpeg() else 'TIDAK ADA'}, js={','.join(runtimes) if runtimes else 'TIDAK ADA'}]"
+
     if _is_cookie_read_error(exc):
         return (
             "Gagal membaca cookie langsung dari browser Windows (Chrome/Edge terbaru mengunci cookie dengan enkripsi App-Bound/DPAPI). "
             "Solusi paling ampuh: ekspor cookie memakai ekstensi 'Get cookies.txt LOCALLY' (atau 'Cookie-Editor' JSON) "
-            "lalu unggah lewat tombol 'Pilih cookies.txt' di atas — atau pakai browser Firefox. "
-            f"(Detail: {short_raw})"
+            "lalu unggah lewat tombol 'Pilih File Cookie' di atas — atau pakai browser Firefox. "
+            f"(Detail: {short_raw}) {diag}"
         )
     if any(
         k in low
@@ -284,14 +333,20 @@ def _friendly_error(exc: Exception, url: str) -> str:
             return (
                 "Konten Instagram/Facebook ini memerlukan sesi login yang aktif. "
                 "Unggah file cookies.txt (diekspor saat Anda sudah login di instagram.com / facebook.com menggunakan ekstensi 'Get cookies.txt LOCALLY' atau 'Cookie-Editor'). "
-                f"(Detail: {short_raw})"
+                f"(Detail: {short_raw}) {diag}"
             )
         return (
             "Platform meminta verifikasi login / batasan usia / cek bot untuk video ini. "
-            "Unggah file cookies.txt dari browser tempat Anda login (ekstensi 'Get cookies.txt LOCALLY' atau 'Cookie-Editor'). "
-            f"(Detail: {short_raw})"
+            "Unggah file cookies.txt dari browser tempat Anda login (pastikan domain .youtube.com ikut terekspor). "
+            f"(Detail: {short_raw}) {diag}"
         )
-    return f"Gagal memproses media: {short_raw}"
+    if "requested format is not available" in low and not runtimes:
+        return (
+            "Server tidak menemukan JS Runtime (Deno/Node) sehingga YouTube tidak dapat membuka format video saat memakai cookie. "
+            "Jalankan `uv sync` (atau `pip install -r requirements.txt`) agar `deno` & `yt-dlp-ejs` terpasang di server. "
+            f"(Detail: {short_raw}) {diag}"
+        )
+    return f"Gagal memproses media: {short_raw} {diag}"
 
 
 def normalize_cookies_to_netscape(raw_text: str) -> str:

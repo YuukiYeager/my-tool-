@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.services.image_service import compress_image, generate_qr_code
-from app.services.media_service import download_media, has_deno, has_ffmpeg, inspect_media
+from app.services.media_service import download_media, get_js_runtimes, has_deno, has_ffmpeg, inspect_media
 from app.services.pdf_service import compress_pdf, images_to_pdf, merge_pdfs, split_pdf
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -65,12 +65,14 @@ async def index() -> FileResponse:
 
 @app.get("/api/health")
 async def health() -> dict:
+    js_runtimes = list(get_js_runtimes().keys())
     return {
         "status": "ok",
         "app": "MyTool — Student Utility Hub",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": has_deno(),
+        "js_runtimes": js_runtimes,
     }
 
 

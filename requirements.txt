@@ -1,0 +1,9 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pypdf>=5.1.0
+pillow>=11.0.0
+yt-dlp[default]>=2025.1.0
+imageio-ffmpeg>=0.6.0
+deno>=2.0.0
+qrcode[pil]>=8.0
