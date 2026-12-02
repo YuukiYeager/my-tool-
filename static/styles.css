@@ -1958,14 +1958,20 @@ code {
     overscroll-behavior: contain;
   }
 
+  .sidebar .brand {
+    padding-top: calc(18px + env(safe-area-inset-top, 0px));
+  }
+
+  .nav-item {
+    min-height: 44px;
+  }
+
   body.sidebar-open {
     overflow: hidden;
-    touch-action: none;
   }
 
   .sidebar.open {
     transform: translateX(0);
-    touch-action: pan-y;
   }
 
   .sidebar-overlay.open {
@@ -2017,13 +2023,20 @@ code {
   }
 }
 
-/* Smartphones (<= 720px): 2-row zero-overflow topbar, 2-col app grid, touch-friendly forms */
+/* Smartphones (<= 720px): non-sticky safe-area topbar, 2-col app grid, touch-friendly forms */
 @media (max-width: 720px) {
   .topbar {
+    position: relative;
+    top: auto;
     height: auto;
     flex-wrap: wrap;
-    padding: 10px 14px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
     gap: 8px;
+  }
+
+  .icon-btn {
+    min-width: 42px;
+    min-height: 42px;
   }
 
   .topbar-left {
