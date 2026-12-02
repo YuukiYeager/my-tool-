@@ -1988,45 +1988,61 @@ body.modal-open {
 }
 
 .modal-card-wide {
-  max-width: 720px;
+  max-width: 780px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .mobile-access-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .mobile-access-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .qr-access-card {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 14px;
+  padding: 14px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
   text-align: center;
   gap: 8px;
   min-width: 0;
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
-.qr-access-card.primary-card {
-  border-color: rgba(16, 185, 129, 0.48);
-  background: rgba(16, 185, 129, 0.06);
+.qr-access-card:hover {
+  border-color: var(--primary);
+  background: var(--bg-hover);
 }
 
 .qr-access-card img {
-  width: 148px;
-  height: 148px;
+  width: 144px;
+  height: 144px;
   border-radius: 10px;
   background: #fff;
   padding: 6px;
 }
 
 .qr-access-url {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: normal;
   color: var(--text-muted);
 }
 

@@ -1045,7 +1045,7 @@ function initMobileAccess() {
       contentEl.innerHTML = cards
         .map(
           (c) => `
-          <div class="qr-access-card ${c.primary ? "primary-card" : ""}">
+          <div class="qr-access-card">
             <strong class="small">${escapeHtml(c.title)}</strong>
             <img src="${c.qr}" alt="QR Code ${escapeHtml(c.title)}" />
             <div class="muted tiny">${escapeHtml(c.sub)}</div>
