@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.3.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.4.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -93,6 +93,9 @@
 
         <div class="nav-group">
           <div class="nav-label">Produktivitas Kuliah</div>
+          <button class="nav-item" data-tool="notes">
+            <span class="nav-icon">🗒️</span><span>Catatan &amp; Notes</span>
+          </button>
           <button class="nav-item" data-tool="lecture-recorder">
             <span class="nav-icon">🎙️</span><span>Rekam &amp; Transkrip Kuliah</span>
           </button>
@@ -159,7 +162,7 @@
 
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">17 alat siap pakai</span>
+            <span id="toolCountLabel" class="muted">18 alat siap pakai</span>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
@@ -227,6 +230,11 @@
               <div class="tool-card-icon accent-emerald">📱</div>
               <h4>QR Code Generator</h4>
               <p>Buat QR Code PNG resolusi tinggi untuk link kuesioner skripsi, form, atau materi.</p>
+            </article>
+            <article class="tool-card" data-jump="notes" data-keywords="notes catatan kuliah notebook checklist markdown ide pin warna arsip backup">
+              <div class="tool-card-icon accent-amber">🗒️</div>
+              <h4>Catatan &amp; Notes</h4>
+              <p>Tulis catatan kuliah, checklist to-do interaktif, pin warna, cari instan, ekspor .MD/.TXT &amp; backup JSON.</p>
             </article>
             <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic kompres audio perkecil mp3 m4a wav">
               <div class="tool-card-icon accent-rose">🎙️</div>
@@ -531,6 +539,7 @@
                   <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn" data-ocr-dir="ltr">LTR (Kiri→Kanan)</button>
                   <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn" data-ocr-dir="rtl">RTL (Kanan→Kiri)</button>
                   <button id="ocrFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
+                  <button id="ocrSendToNotesBtn" type="button" class="btn btn-secondary btn-sm">🗒️ Simpan ke Notes</button>
                   <button id="ocrSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Alat Teks</button>
                   <button id="ocrDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
                   <button id="ocrCopyBtn" type="button" class="btn btn-primary btn-sm">📋 Salin Teks</button>
@@ -928,6 +937,7 @@
                 <button id="recCopyBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
                 <button id="recDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
                 <button id="recDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
+                <button id="recSendToNotesBtn" type="button" class="btn btn-secondary btn-sm">🗒️ Kirim ke Notes</button>
                 <button id="recSendToSummaryBtn" type="button" class="btn btn-secondary btn-sm">📝 Ringkas</button>
                 <button id="recSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Rapikan Teks</button>
                 <button id="recClearBtn" type="button" class="btn btn-ghost btn-sm">Hapus</button>
@@ -1184,6 +1194,113 @@
           </div>
         </section>
 
+        <!-- 10B. SMART NOTES & CHECKLIST -->
+        <section id="panel-notes" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🗒️ Catatan &amp; Notes Kuliah</h2>
+              <p class="muted">Simpan ringkasan materi, daftar checklist to-do interaktif, dan ide cepat — tersimpan otomatis di browser tanpa login.</p>
+            </div>
+          </div>
+
+          <div class="notes-workspace">
+            <!-- Left: Notes List & Filters -->
+            <aside class="card notes-sidebar">
+              <div class="notes-sidebar-top">
+                <button id="noteNewBtn" type="button" class="btn btn-primary btn-sm">+ Catatan Baru</button>
+                <div class="inline-btns">
+                  <button id="notesExportJsonBtn" type="button" class="mini-btn" title="Unduh backup semua catatan (JSON)">📤 Backup</button>
+                  <button id="notesImportJsonBtn" type="button" class="mini-btn" title="Pulihkan catatan dari file JSON">📥 Impor</button>
+                  <input id="notesImportInput" type="file" accept="application/json,.json" hidden />
+                </div>
+              </div>
+
+              <input id="notesSearchInput" type="search" class="input" placeholder="Cari judul, isi, atau folder..." autocomplete="off" />
+
+              <div id="notesFilterChips" class="notes-filter-chips" role="tablist" aria-label="Filter kategori catatan">
+                <button type="button" class="chip active" data-note-filter="Semua">Semua</button>
+                <button type="button" class="chip" data-note-filter="Kuliah">Kuliah</button>
+                <button type="button" class="chip" data-note-filter="Tugas">Tugas</button>
+                <button type="button" class="chip" data-note-filter="Skripsi">Skripsi</button>
+                <button type="button" class="chip" data-note-filter="Ide">Ide</button>
+              </div>
+
+              <div class="section-head" style="margin-bottom: 6px;">
+                <span class="muted tiny">Daftar Catatan</span>
+                <span id="notesCountBadge" class="badge badge-muted">0</span>
+              </div>
+
+              <div id="notesList" class="notes-list"></div>
+            </aside>
+
+            <!-- Right: Note Editor & Checklist Preview -->
+            <div class="card notes-editor-card">
+              <div class="notes-editor-top">
+                <input id="noteTitleInput" type="text" class="input note-title-input" placeholder="Judul catatan..." maxlength="120" />
+                <div class="notes-meta-controls">
+                  <select id="noteFolderSelect" class="input note-folder-select" aria-label="Kategori catatan">
+                    <option value="Kuliah">📘 Kuliah</option>
+                    <option value="Tugas">✅ Tugas</option>
+                    <option value="Skripsi">🎓 Skripsi</option>
+                    <option value="Ide">💡 Ide</option>
+                  </select>
+                  <div id="noteColorDots" class="note-color-dots" role="radiogroup" aria-label="Warna label catatan">
+                    <button type="button" class="note-dot active" data-note-color="none" title="Netral" aria-label="Warna Netral"></button>
+                    <button type="button" class="note-dot dot-indigo" data-note-color="indigo" title="Biru Indigo" aria-label="Warna Indigo"></button>
+                    <button type="button" class="note-dot dot-emerald" data-note-color="emerald" title="Hijau" aria-label="Warna Hijau"></button>
+                    <button type="button" class="note-dot dot-amber" data-note-color="amber" title="Kuning" aria-label="Warna Kuning"></button>
+                    <button type="button" class="note-dot dot-rose" data-note-color="rose" title="Merah" aria-label="Warna Merah"></button>
+                  </div>
+                  <div class="inline-btns">
+                    <button id="notePinBtn" type="button" class="mini-btn" title="Sematkan ke atas">📌 Pin</button>
+                    <button id="noteDupBtn" type="button" class="mini-btn" title="Duplikat catatan">📄 Duplikat</button>
+                    <button id="noteDeleteBtn" type="button" class="mini-btn danger" title="Hapus catatan">🗑️ Hapus</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notes-mode-row">
+                <div class="segmented notes-mode-seg" role="tablist" aria-label="Mode editor catatan">
+                  <button type="button" class="seg-btn active" data-note-mode="edit">✏️ Edit</button>
+                  <button type="button" class="seg-btn" data-note-mode="preview">👁️ Pratinjau &amp; Checklist</button>
+                </div>
+                <div class="inline-btns">
+                  <button type="button" class="mini-btn note-dir-btn active" data-note-dir="auto">Auto</button>
+                  <button type="button" class="mini-btn note-dir-btn" data-note-dir="ltr">LTR</button>
+                  <button type="button" class="mini-btn note-dir-btn" data-note-dir="rtl">RTL</button>
+                </div>
+              </div>
+
+              <div id="notesFmtBar" class="notes-fmt-bar">
+                <button type="button" class="btn btn-secondary btn-sm" data-note-ins="checklist">☑️ Checklist</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-note-ins="heading"># Judul</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-note-ins="bullet">• Poin</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-note-ins="time">🕒 Tanggal</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-note-ins="divider">— Pemisah</button>
+                <button id="noteFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
+                <button id="noteSendSumBtn" type="button" class="btn btn-secondary btn-sm">📝 Ringkas</button>
+                <button id="noteSendParaBtn" type="button" class="btn btn-secondary btn-sm">🔄 Parafrase</button>
+              </div>
+
+              <textarea id="noteBodyInput" rows="13" dir="auto" class="input text-area-lg bidi-text note-body-input" placeholder="Tulis catatan kuliah, checklist (- [ ] tugas), rumus, atau ide penting di sini...&#10;&#10;Tips: Gunakan tombol ☑️ Checklist lalu buka tab 👁️ Pratinjau untuk mencentang daftar tugas langsung!"></textarea>
+
+              <div id="notePreviewBox" class="notes-preview hidden" dir="auto"></div>
+
+              <div class="notes-footer-bar">
+                <div class="notes-stats-wrap">
+                  <span id="noteStatsLabel" class="muted tiny">0 kata • 0 karakter</span>
+                  <span id="noteSaveStatus" class="badge badge-success">✓ Tersimpan</span>
+                </div>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <button id="noteCopyBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
+                  <button id="noteDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
+                  <button id="noteDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- 11. TEXT & WORD COUNTER -->
         <section id="panel-text-tools" class="tool-panel">
           <div class="panel-header">
@@ -1222,6 +1339,7 @@
               <button class="btn btn-secondary btn-sm" data-text-op="title">Title Case</button>
               <button class="btn btn-secondary btn-sm" data-text-op="upper">UPPERCASE</button>
               <button class="btn btn-secondary btn-sm" data-text-op="lower">lowercase</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="send-notes">🗒️ Simpan ke Notes</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-summarize">📝 Ringkas</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-paraphrase">🔄 Parafrase</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-aicheck">🕵️ Cek AI</button>
@@ -1320,6 +1438,7 @@
                   <div class="inline-btns" style="flex-wrap: wrap;">
                     <button id="sumCopyBtn" type="button" class="mini-btn" disabled>📋 Salin</button>
                     <button id="sumDownloadBtn" type="button" class="mini-btn" disabled>⬇️ .TXT</button>
+                    <button id="sumToNotesBtn" type="button" class="mini-btn" disabled>🗒️ Simpan Notes</button>
                     <button id="sumToParaBtn" type="button" class="mini-btn" disabled>🔄 Parafrase</button>
                     <button id="sumToAiBtn" type="button" class="mini-btn" disabled>🕵️ Cek AI</button>
                   </div>
@@ -1629,7 +1748,7 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=3.3.0"></script>
-  <script src="/static/app.js?v=3.3.0"></script>
+  <script src="/static/preview.js?v=3.4.0"></script>
+  <script src="/static/app.js?v=3.4.0"></script>
 </body>
 </html>

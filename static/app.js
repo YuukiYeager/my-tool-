@@ -12,6 +12,7 @@ const TOOL_TITLES = {
   "image-tools": "Kompres & Konversi Gambar",
   "image-convert": "Ubah Format Gambar",
   "qr-generator": "QR Code Generator",
+  notes: "Catatan & Notes",
   "lecture-recorder": "Rekam & Transkrip Kuliah",
   citation: "Sitasi & Daftar Pustaka",
   gpa: "Kalkulator IPS & IPK",
@@ -2531,6 +2532,11 @@ function initImageOcr() {
     triggerDownload(blob, "hasil-ocr-mytool.txt");
   });
 
+  $("#ocrSendToNotesBtn")?.addEventListener("click", () => {
+    if (!outputArea.value.trim()) return;
+    window.createSmartNote?.(`Hasil Scan OCR (${new Date().toLocaleDateString("id-ID")})`, outputArea.value, "Kuliah");
+  });
+
   $("#ocrSendToTextBtn").addEventListener("click", () => {
     if (!outputArea.value.trim()) return;
     $("#textToolArea").value = outputArea.value;
@@ -3772,6 +3778,16 @@ function initLectureRecorder() {
     showToast("Transkrip dipindahkan ke Penghitung Kata & Rapikan Teks!", "success");
   });
 
+  $("#recSendToNotesBtn")?.addEventListener("click", () => {
+    const txt = transcriptArea.value.trim();
+    if (!txt) {
+      showToast("Belum ada teks transkrip untuk dikirim ke Notes.", "error");
+      return;
+    }
+    const title = titleInput.value.trim() || `Rekaman Kuliah ${new Date().toLocaleDateString("id-ID")}`;
+    window.createSmartNote?.(title, txt, "Kuliah");
+  });
+
   $("#recClearBtn").addEventListener("click", () => {
     transcriptArea.value = "";
     updateWordStats();
@@ -4216,6 +4232,512 @@ function initPomodoroAndTasks() {
   renderTasks();
 }
 
+/* ==================== 10B. SMART NOTES & CHECKLIST ==================== */
+function initNotesTool() {
+  const STORAGE_KEY = "mytool_notes_v1";
+  const SEED_KEY = "mytool_notes_seeded";
+
+  const listEl = $("#notesList");
+  const countEl = $("#notesCountBadge");
+  const searchEl = $("#notesSearchInput");
+  const titleEl = $("#noteTitleInput");
+  const folderEl = $("#noteFolderSelect");
+  const bodyEl = $("#noteBodyInput");
+  const previewEl = $("#notePreviewBox");
+  const statsEl = $("#noteStatsLabel");
+  const saveEl = $("#noteSaveStatus");
+  const pinBtn = $("#notePinBtn");
+  const fmtBar = $("#notesFmtBar");
+
+  let filterFolder = "Semua";
+  let editorMode = "edit";
+  let saveTimer = null;
+
+  function makeId() {
+    return `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function loadNotes() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      /* ignore corrupt storage */
+    }
+    if (!localStorage.getItem(SEED_KEY)) {
+      localStorage.setItem(SEED_KEY, "1");
+      const now = Date.now();
+      return [
+        {
+          id: makeId(),
+          title: "Catatan Kuliah & Checklist Cepat",
+          folder: "Kuliah",
+          color: "indigo",
+          pinned: true,
+          updatedAt: now,
+          body:
+            "# Panduan Singkat Notes MyToolz\n" +
+            "- [ ] Tulis rangkuman materi kuliah, rumus, atau ide tugas\n" +
+            "- [x] Klik tab Pratinjau & Checklist untuk mencentang daftar langsung!\n" +
+            "- [ ] Pakai tombol Ringkas / Parafrase untuk kirim catatan ke Writing Studio\n\n" +
+            "Tips: Semua catatan tersimpan otomatis di browser ini & bisa di-backup ke file JSON kapan saja.",
+        },
+      ];
+    }
+    return [];
+  }
+
+  let notes = loadNotes();
+  let activeId = notes[0]?.id || null;
+
+  function persistNotes() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+      localStorage.setItem(SEED_KEY, "1");
+    } catch {
+      /* ignore quota errors */
+    }
+  }
+
+  function sortedNotes() {
+    return [...notes].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+  }
+
+  function getActiveNote() {
+    return notes.find((n) => n.id === activeId) || null;
+  }
+
+  function formatInlineMd(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    return html;
+  }
+
+  function renderMarkdownPreview(rawText) {
+    const lines = (rawText || "").replace(/\r\n/g, "\n").split("\n");
+    if (!rawText.trim()) {
+      previewEl.innerHTML = `<div class="muted small">Catatan masih kosong. Pindah ke tab <strong>✏️ Edit</strong> untuk mulai menulis.</div>`;
+      return;
+    }
+
+    const htmlParts = [];
+    let inList = false;
+    const closeList = () => {
+      if (inList) {
+        htmlParts.push("</ul>");
+        inList = false;
+      }
+    };
+
+    lines.forEach((line, idx) => {
+      const checkMatch = /^\s*-\s*\[( |x|X)\]\s*(.*)$/.exec(line);
+      if (checkMatch) {
+        closeList();
+        const checked = checkMatch[1].toLowerCase() === "x";
+        htmlParts.push(
+          `<label class="note-check-row${checked ? " done" : ""}">` +
+            `<input type="checkbox" data-line-idx="${idx}" ${checked ? "checked" : ""} />` +
+            `<span>${formatInlineMd(checkMatch[2] || "(Kosong)")}</span>` +
+          `</label>`
+        );
+        return;
+      }
+
+      const h3 = /^###\s+(.*)$/.exec(line);
+      const h2 = /^##\s+(.*)$/.exec(line);
+      const h1 = /^#\s+(.*)$/.exec(line);
+      if (h3 || h2 || h1) {
+        closeList();
+        const tag = h1 ? "h2" : "h3";
+        const content = (h1 || h2 || h3)[1];
+        htmlParts.push(`<${tag}>${formatInlineMd(content)}</${tag}>`);
+        return;
+      }
+
+      if (/^\s*---+\s*$/.test(line)) {
+        closeList();
+        htmlParts.push("<hr />");
+        return;
+      }
+
+      const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      if (bullet) {
+        if (!inList) {
+          htmlParts.push("<ul>");
+          inList = true;
+        }
+        htmlParts.push(`<li>${formatInlineMd(bullet[1])}</li>`);
+        return;
+      }
+
+      closeList();
+      if (!line.trim()) {
+        htmlParts.push(`<div style="height: 8px;"></div>`);
+      } else {
+        htmlParts.push(`<p>${formatInlineMd(line)}</p>`);
+      }
+    });
+    closeList();
+    previewEl.innerHTML = htmlParts.join("");
+  }
+
+  function updateStats() {
+    const val = bodyEl.value || "";
+    const trimmed = val.trim();
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    statsEl.textContent = `${words.toLocaleString("id-ID")} kata • ${val.length.toLocaleString("id-ID")} karakter`;
+  }
+
+  function syncEditorFields() {
+    const note = getActiveNote();
+    const has = Boolean(note);
+    [titleEl, folderEl, bodyEl].forEach((el) => (el.disabled = !has));
+
+    if (!note) {
+      titleEl.value = "";
+      bodyEl.value = "";
+      pinBtn.classList.remove("active");
+      $$("#noteColorDots .note-dot").forEach((d) => d.classList.toggle("active", d.dataset.noteColor === "none"));
+      updateStats();
+      renderMarkdownPreview("");
+      syncAllClearButtons($("#panel-notes"));
+      return;
+    }
+
+    titleEl.value = note.title || "";
+    folderEl.value = note.folder || "Kuliah";
+    bodyEl.value = note.body || "";
+    pinBtn.classList.toggle("active", Boolean(note.pinned));
+    pinBtn.textContent = note.pinned ? "📌 Tersemat" : "📌 Pin";
+    $$("#noteColorDots .note-dot").forEach((d) => d.classList.toggle("active", d.dataset.noteColor === (note.color || "none")));
+    updateStats();
+    if (editorMode === "preview") renderMarkdownPreview(bodyEl.value);
+    syncAllClearButtons($("#panel-notes"));
+  }
+
+  function renderNotesList() {
+    const q = (searchEl.value || "").trim().toLowerCase();
+    const ordered = sortedNotes().filter((n) => {
+      if (filterFolder !== "Semua" && (n.folder || "Kuliah") !== filterFolder) return false;
+      if (!q) return true;
+      return `${n.title || ""} ${n.body || ""} ${n.folder || ""}`.toLowerCase().includes(q);
+    });
+
+    countEl.textContent = ordered.length;
+    if (!ordered.length) {
+      listEl.innerHTML = `<div class="muted small" style="padding: 8px 2px;">${
+        notes.length ? "Tidak ada catatan yang cocok." : "Belum ada catatan. Klik + Catatan Baru untuk mulai menulis."
+      }</div>`;
+      return;
+    }
+
+    listEl.innerHTML = ordered
+      .map((n) => {
+        const isActive = n.id === activeId;
+        const accent = n.color && n.color !== "none" ? ` accent-${n.color}` : "";
+        const snippet = (n.body || "").replace(/\s+/g, " ").trim().slice(0, 75) || "Catatan kosong...";
+        const when = n.updatedAt ? new Date(n.updatedAt).toLocaleDateString("id-ID", { day: "2-digit", month: "short" }) : "";
+        return `
+          <button type="button" class="note-list-item${accent}${isActive ? " active" : ""}" data-note-id="${escapeHtml(n.id)}">
+            <div class="note-item-head">
+              <span class="note-item-title">${n.pinned ? "📌 " : ""}${escapeHtml(n.title || "Tanpa Judul")}</span>
+            </div>
+            <div class="note-item-snippet">${escapeHtml(snippet)}</div>
+            <div class="note-item-meta">
+              <span>${escapeHtml(n.folder || "Kuliah")}</span>
+              <span>${escapeHtml(when)}</span>
+            </div>
+          </button>`;
+      })
+      .join("");
+  }
+
+  function markDirtyAndSave() {
+    const note = getActiveNote();
+    if (!note) return;
+    note.title = titleEl.value;
+    note.folder = folderEl.value;
+    note.body = bodyEl.value;
+    note.updatedAt = Date.now();
+    saveEl.textContent = "⏳ Menyimpan...";
+    saveEl.className = "badge badge-muted";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      persistNotes();
+      renderNotesList();
+      saveEl.textContent = "✓ Tersimpan";
+      saveEl.className = "badge badge-success";
+    }, 180);
+  }
+
+  function createNote(title = "", body = "", folder = "Kuliah") {
+    const note = {
+      id: makeId(),
+      title: title || "Catatan Baru",
+      folder,
+      color: "none",
+      pinned: false,
+      updatedAt: Date.now(),
+      body,
+    };
+    notes.unshift(note);
+    activeId = note.id;
+    filterFolder = "Semua";
+    searchEl.value = "";
+    $$("#notesFilterChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.noteFilter === "Semua"));
+    persistNotes();
+    renderNotesList();
+    syncEditorFields();
+    setMode("edit");
+  }
+
+  function setMode(mode) {
+    editorMode = mode;
+    $$("[data-note-mode]").forEach((b) => b.classList.toggle("active", b.dataset.noteMode === mode));
+    const isPreview = mode === "preview";
+    bodyEl.classList.toggle("hidden", isPreview);
+    fmtBar.classList.toggle("hidden", isPreview);
+    previewEl.classList.toggle("hidden", !isPreview);
+    if (isPreview) renderMarkdownPreview(bodyEl.value);
+    syncAllClearButtons($("#panel-notes"));
+  }
+
+  window.createSmartNote = (title, body, folder = "Kuliah") => {
+    createNote(title, body, folder);
+    switchTool("notes");
+    showToast("Disimpan ke Catatan & Notes!", "success");
+  };
+
+  bindDirectionToggle(".note-dir-btn", bodyEl);
+  $$(".note-dir-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      previewEl.setAttribute("dir", btn.dataset.noteDir);
+    });
+  });
+
+  $("#noteNewBtn").addEventListener("click", () => {
+    createNote("", "", filterFolder === "Semua" ? "Kuliah" : filterFolder);
+    titleEl.focus();
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-note-id]");
+    if (!item) return;
+    activeId = item.dataset.noteId;
+    renderNotesList();
+    syncEditorFields();
+  });
+
+  searchEl.addEventListener("input", renderNotesList);
+
+  $$("#notesFilterChips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      filterFolder = chip.dataset.noteFilter;
+      $$("#notesFilterChips .chip").forEach((c) => c.classList.toggle("active", c === chip));
+      renderNotesList();
+    });
+  });
+
+  titleEl.addEventListener("input", markDirtyAndSave);
+  folderEl.addEventListener("change", markDirtyAndSave);
+  bodyEl.addEventListener("input", () => {
+    updateStats();
+    markDirtyAndSave();
+  });
+
+  $$("#noteColorDots .note-dot").forEach((dot) => {
+    dot.addEventListener("click", () => {
+      const note = getActiveNote();
+      if (!note) return;
+      note.color = dot.dataset.noteColor;
+      note.updatedAt = Date.now();
+      persistNotes();
+      renderNotesList();
+      syncEditorFields();
+    });
+  });
+
+  pinBtn.addEventListener("click", () => {
+    const note = getActiveNote();
+    if (!note) return;
+    note.pinned = !note.pinned;
+    note.updatedAt = Date.now();
+    persistNotes();
+    renderNotesList();
+    syncEditorFields();
+  });
+
+  $("#noteDupBtn").addEventListener("click", () => {
+    const note = getActiveNote();
+    if (!note) return;
+    createNote(`${note.title || "Catatan"} (Salinan)`, note.body || "", note.folder || "Kuliah");
+    showToast("Catatan diduplikat!", "success");
+  });
+
+  $("#noteDeleteBtn").addEventListener("click", () => {
+    const note = getActiveNote();
+    if (!note) return;
+    notes = notes.filter((n) => n.id !== note.id);
+    activeId = sortedNotes()[0]?.id || null;
+    persistNotes();
+    renderNotesList();
+    syncEditorFields();
+    showToast("Catatan dihapus.", "info");
+  });
+
+  $$("[data-note-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => setMode(btn.dataset.noteMode));
+  });
+
+  previewEl.addEventListener("change", (e) => {
+    const cb = e.target.closest('input[type="checkbox"][data-line-idx]');
+    if (!cb) return;
+    const lineIdx = Number(cb.dataset.lineIdx);
+    const lines = bodyEl.value.replace(/\r\n/g, "\n").split("\n");
+    if (lines[lineIdx] === undefined) return;
+    lines[lineIdx] = lines[lineIdx].replace(/^(\s*-\s*)\[( |x|X)\]/, (_, p) => `${p}[${cb.checked ? "x" : " "}]`);
+    bodyEl.value = lines.join("\n");
+    bodyEl.dispatchEvent(new Event("input", { bubbles: true }));
+    renderMarkdownPreview(bodyEl.value);
+  });
+
+  function insertAtCursor(snippet) {
+    if (!getActiveNote()) return;
+    const start = bodyEl.selectionStart ?? bodyEl.value.length;
+    const end = bodyEl.selectionEnd ?? bodyEl.value.length;
+    const before = bodyEl.value.slice(0, start);
+    const needNewline = before && !before.endsWith("\n") && !snippet.startsWith("\n");
+    const ins = (needNewline ? "\n" : "") + snippet;
+    bodyEl.value = before + ins + bodyEl.value.slice(end);
+    const pos = before.length + ins.length;
+    bodyEl.focus();
+    bodyEl.setSelectionRange(pos, pos);
+    bodyEl.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  $$("[data-note-ins]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.noteIns;
+      if (kind === "checklist") insertAtCursor("- [ ] ");
+      else if (kind === "heading") insertAtCursor("## Judul Bagian\n");
+      else if (kind === "bullet") insertAtCursor("- ");
+      else if (kind === "divider") insertAtCursor("\n---\n");
+      else if (kind === "time") {
+        const now = new Date().toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+        insertAtCursor(`[${now}] `);
+      }
+    });
+  });
+
+  $("#noteFixArabicBtn").addEventListener("click", async () => {
+    if (!bodyEl.value.trim()) return;
+    try {
+      const res = await fetch("/api/text/optimize-arabic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: bodyEl.value, reverse_visual: false }),
+      });
+      if (!res.ok) throw new Error(await parseErrorResponse(res));
+      const data = await res.json();
+      bodyEl.value = data.text;
+      bodyEl.dispatchEvent(new Event("input", { bubbles: true }));
+      showToast("Teks Arab pada catatan dirapikan!", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("#noteSendSumBtn").addEventListener("click", () => {
+    if (!bodyEl.value.trim()) return showToast("Catatan masih kosong.", "error");
+    openWritingStudio("summarize", bodyEl.value);
+    showToast("Catatan dikirim ke Ringkas Teks!", "success");
+  });
+
+  $("#noteSendParaBtn").addEventListener("click", () => {
+    if (!bodyEl.value.trim()) return showToast("Catatan masih kosong.", "error");
+    openWritingStudio("paraphrase", bodyEl.value);
+    showToast("Catatan dikirim ke Parafrase Teks!", "success");
+  });
+
+  $("#noteCopyBtn").addEventListener("click", () => {
+    const out = `${titleEl.value.trim() ? titleEl.value.trim() + "\n\n" : ""}${bodyEl.value}`;
+    if (!out.trim()) return;
+    navigator.clipboard.writeText(out);
+    showToast("Catatan disalin ke clipboard!", "success");
+  });
+
+  function safeFilename(ext) {
+    const slug = (titleEl.value.trim() || "catatan-mytoolz").replace(/[^\w\s-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 48);
+    return `${slug || "catatan-mytoolz"}.${ext}`;
+  }
+
+  $("#noteDownloadTxtBtn").addEventListener("click", () => {
+    if (!bodyEl.value.trim() && !titleEl.value.trim()) return;
+    const content = `${titleEl.value.trim()}\n${"=".repeat(32)}\n\n${bodyEl.value}`;
+    triggerDownload(new Blob([content], { type: "text/plain;charset=utf-8" }), safeFilename("txt"));
+  });
+
+  $("#noteDownloadMdBtn").addEventListener("click", () => {
+    if (!bodyEl.value.trim() && !titleEl.value.trim()) return;
+    const content = `# ${titleEl.value.trim() || "Catatan"}\n\n${bodyEl.value}`;
+    triggerDownload(new Blob([content], { type: "text/markdown;charset=utf-8" }), safeFilename("md"));
+  });
+
+  $("#notesExportJsonBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(notes, null, 2)], { type: "application/json;charset=utf-8" });
+    const day = new Date().toISOString().slice(0, 10);
+    triggerDownload(blob, `mytoolz-notes-${day}.json`);
+    showToast(`${notes.length} catatan di-backup ke JSON!`, "success");
+  });
+
+  const importInput = $("#notesImportInput");
+  $("#notesImportJsonBtn").addEventListener("click", () => importInput?.click());
+  importInput?.addEventListener("change", async () => {
+    const file = importInput.files?.[0];
+    importInput.value = "";
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed)) throw new Error("Format file backup tidak valid.");
+      const existingIds = new Set(notes.map((n) => n.id));
+      let added = 0;
+      parsed.forEach((item) => {
+        if (!item || typeof item !== "object") return;
+        const id = item.id && !existingIds.has(item.id) ? String(item.id) : makeId();
+        existingIds.add(id);
+        notes.push({
+          id,
+          title: String(item.title || "Catatan Impor"),
+          folder: ["Kuliah", "Tugas", "Skripsi", "Ide"].includes(item.folder) ? item.folder : "Kuliah",
+          color: ["none", "indigo", "emerald", "amber", "rose"].includes(item.color) ? item.color : "none",
+          pinned: Boolean(item.pinned),
+          updatedAt: Number(item.updatedAt) || Date.now(),
+          body: String(item.body || ""),
+        });
+        added++;
+      });
+      if (notes.length && !activeId) activeId = notes[0].id;
+      persistNotes();
+      renderNotesList();
+      syncEditorFields();
+      showToast(`${added} catatan berhasil diimpor!`, "success");
+    } catch (err) {
+      showToast(err.message || "Gagal mengimpor file JSON.", "error");
+    }
+  });
+
+  persistNotes();
+  renderNotesList();
+  syncEditorFields();
+}
+
 /* ==================== 10. WORD COUNTER & TEXT CLEANER ==================== */
 function initTextTools() {
   const area = $("#textToolArea");
@@ -4283,6 +4805,13 @@ function initTextTools() {
         area.value = val
           .toLowerCase()
           .replace(/(^\s*\w|[.!?]\s+\w)/g, (c) => c.toUpperCase());
+      } else if (op === "send-notes") {
+        if (!val.trim()) {
+          showToast("Masukkan teks terlebih dahulu.", "error");
+          return;
+        }
+        window.createSmartNote?.(`Catatan Teks (${new Date().toLocaleDateString("id-ID")})`, val, "Kuliah");
+        return;
       } else if (op === "send-summarize" || op === "send-paraphrase" || op === "send-aicheck") {
         if (!val.trim()) {
           showToast("Masukkan teks terlebih dahulu.", "error");
@@ -4380,6 +4909,7 @@ function initWritingStudio() {
   const sumCopyBtn = $("#sumCopyBtn");
   const sumDownloadBtn = $("#sumDownloadBtn");
   const sumToParaBtn = $("#sumToParaBtn");
+  const sumToNotesBtn = $("#sumToNotesBtn");
   const sumToAiBtn = $("#sumToAiBtn");
 
   function updateSumInputMeta() {
@@ -4396,7 +4926,9 @@ function initWritingStudio() {
     sumStatsRow.classList.add("hidden");
     sumKeywordsWrap.classList.add("hidden");
     sumOutputMeta.textContent = "Belum ada hasil — klik Ringkas Teks di sebelah kiri";
-    [sumCopyBtn, sumDownloadBtn, sumToParaBtn, sumToAiBtn].forEach((b) => (b.disabled = true));
+    [sumCopyBtn, sumDownloadBtn, sumToNotesBtn, sumToParaBtn, sumToAiBtn].forEach((b) => {
+      if (b) b.disabled = true;
+    });
     syncAllClearButtons($("#wtab-summarize"));
     updateSumInputMeta();
   });
@@ -4456,7 +4988,9 @@ function initWritingStudio() {
         sumKeywordsWrap.classList.add("hidden");
       }
 
-      [sumCopyBtn, sumDownloadBtn, sumToParaBtn, sumToAiBtn].forEach((b) => (b.disabled = false));
+      [sumCopyBtn, sumDownloadBtn, sumToNotesBtn, sumToParaBtn, sumToAiBtn].forEach((b) => {
+        if (b) b.disabled = false;
+      });
       showToast(`Ringkasan selesai! Hemat ${st.reduction_percent ?? 0}% panjang bacaan.`, "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -4476,6 +5010,11 @@ function initWritingStudio() {
     if (!sumOutput.value.trim()) return;
     const blob = new Blob([sumOutput.value], { type: "text/plain;charset=utf-8" });
     triggerDownload(blob, "ringkasan-mytool.txt");
+  });
+
+  sumToNotesBtn?.addEventListener("click", () => {
+    if (!sumOutput.value.trim()) return;
+    window.createSmartNote?.(`Ringkasan (${new Date().toLocaleDateString("id-ID")})`, sumOutput.value, "Kuliah");
   });
 
   sumToParaBtn.addEventListener("click", () => {
@@ -4833,6 +5372,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initImageConverter();
   initBottomNav();
   initQrGenerator();
+  initNotesTool();
   initLectureRecorder();
   initCitationGenerator();
   initGpaCalculator();
