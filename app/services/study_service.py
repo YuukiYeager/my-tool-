@@ -8,6 +8,7 @@ Each feature supports hybrid execution:
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -153,78 +154,127 @@ def _build_offline_flashcards(text: str, count: int, lang_code: str) -> list[dic
     return cards
 
 
+def _split_chunks(text: str, chunk_size: int = 7500, max_chunks: int = 5) -> list[str]:
+    """Split long documents cleanly at paragraph/sentence boundaries for thorough flashcard coverage."""
+    if len(text) <= chunk_size:
+        return [text]
+    chunks: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n and len(chunks) < max_chunks:
+        end = min(n, pos + chunk_size)
+        if end < n:
+            cut = text.rfind("\n\n", pos + int(chunk_size * 0.6), end)
+            if cut == -1:
+                cut = text.rfind(". ", pos + int(chunk_size * 0.6), end)
+            if cut != -1:
+                end = cut + 1
+        chunk = text[pos:end].strip()
+        if chunk:
+            chunks.append(chunk)
+        pos = end
+    return chunks or [text[:chunk_size]]
+
+
 def generate_flashcards(
     text: str,
-    count: int = 6,
+    count: int = 0,
     use_gemini: bool = False,
     gemini_api_key: str | None = None,
     gemini_tier: str = "fast",
 ) -> dict[str, Any]:
-    """Generate study flashcards + multiple-choice quiz questions from notes/material."""
+    """Generate study flashcards + multiple-choice quiz questions from notes/PDF/material.
+
+    Pass `count=0` (auto/unlimited mode) to extract as many unique cards as the material supports.
+    """
     cleaned = (text or "").strip()
     if len(cleaned) < 20:
         raise ValueError("Masukkan materi catatan minimal 20 karakter untuk membuat flashcard.")
 
-    target_count = max(2, min(15, int(count)))
+    is_auto = int(count) <= 0
+    requested = 0 if is_auto else max(2, min(80, int(count)))
     lang_info = detect_language_info(cleaned)
     lang_code = str(lang_info["code"])
     lang_label = str(lang_info["label"])
 
     if use_gemini:
-        prompt = (
-            f"Buat tepat {target_count} flashcard belajar dan soal pilihan ganda dari materi berikut "
-            f"(gunakan bahasa yang sama dengan materi: {lang_label}).\n"
-            f"Kembalikan HANYA JSON array valid tanpa markdown atau teks tambahan dengan format:\n"
-            f'[{{"front": "Pertanyaan singkat & jelas", "back": "Jawaban ringkas & akurat", '
-            f'"topic": "Topik 1-3 kata", "choices": ["Opsi A", "Opsi B", "Opsi C", "Opsi D"], "answer_index": 0}}]\n'
-            f"Pastikan `choices` berisi tepat 4 pilihan yang masuk akal dan `choices[answer_index]` sesuai dengan `back`.\n\n"
-            f"MATERI:\n{cleaned[:8000]}"
-        )
-        raw, model = gemini_generate_text(
-            prompt=prompt,
-            system_instruction="Kamu adalah asisten belajar mahasiswa. Balas hanya dengan JSON array valid.",
-            tier=gemini_tier,
-            api_key=gemini_api_key,
-        )
-        if raw:
-            parsed = _extract_json_block(raw)
-            if isinstance(parsed, list):
-                valid_cards: list[dict[str, Any]] = []
-                for item in parsed[:target_count]:
-                    if not isinstance(item, dict):
-                        continue
-                    front = str(item.get("front", "")).strip()
-                    back = str(item.get("back", "")).strip()
-                    if not front or not back:
-                        continue
-                    choices = [str(c).strip() for c in (item.get("choices") or []) if str(c).strip()]
-                    try:
-                        ans_idx = int(item.get("answer_index", 0))
-                    except (TypeError, ValueError):
-                        ans_idx = 0
-                    if len(choices) < 2 or not (0 <= ans_idx < len(choices)):
-                        choices = [back, "Konsep lain yang tidak tepat", "Pernyataan berlawanan", "Tidak termasuk dalam materi"]
-                        ans_idx = 0
-                    valid_cards.append(
-                        {
-                            "front": front,
-                            "back": back,
-                            "topic": str(item.get("topic") or "Konsep").strip()[:40],
-                            "choices": choices[:4],
-                            "answer_index": ans_idx,
-                        }
-                    )
-                if valid_cards:
-                    return {
-                        "cards": valid_cards,
-                        "count": len(valid_cards),
-                        "engine": "gemini",
-                        "model": model,
-                        "language": lang_code,
-                        "language_label": lang_label,
-                    }
+        chunks = _split_chunks(cleaned, chunk_size=7500, max_chunks=5)
+        per_chunk_target = 0 if is_auto else max(2, math.ceil(requested / len(chunks)))
+        all_valid: list[dict[str, Any]] = []
+        seen_fronts: set[str] = set()
+        used_model: str | None = None
 
-    cards = _build_offline_flashcards(cleaned, target_count, lang_code)
+        for chunk in chunks:
+            if requested and len(all_valid) >= requested:
+                break
+            qty_instruction = (
+                "Buat SEBANYAK MUNGKIN flashcard unik (idealnya 8–20 kartu bila materinya kaya) mencakup seluruh definisi, konsep penting, rumus, dan poin ujian"
+                if is_auto
+                else f"Buat tepat {per_chunk_target} flashcard belajar dan soal pilihan ganda"
+            )
+            prompt = (
+                f"{qty_instruction} dari materi berikut (gunakan bahasa yang sama dengan materi: {lang_label}).\n"
+                f"Kembalikan HANYA JSON array valid tanpa markdown atau teks tambahan dengan format:\n"
+                f'[{{"front": "Pertanyaan singkat & jelas", "back": "Jawaban ringkas & akurat", '
+                f'"topic": "Topik 1-3 kata", "choices": ["Opsi A", "Opsi B", "Opsi C", "Opsi D"], "answer_index": 0}}]\n'
+                f"Pastikan `choices` berisi tepat 4 pilihan yang masuk akal dan `choices[answer_index]` sesuai dengan `back`.\n\n"
+                f"MATERI:\n{chunk}"
+            )
+            raw, model = gemini_generate_text(
+                prompt=prompt,
+                system_instruction="Kamu adalah asisten belajar mahasiswa. Balas hanya dengan JSON array valid.",
+                tier=gemini_tier,
+                api_key=gemini_api_key,
+            )
+            if not raw:
+                continue
+            used_model = used_model or model
+            parsed = _extract_json_block(raw)
+            if not isinstance(parsed, list):
+                continue
+            for item in parsed:
+                if requested and len(all_valid) >= requested:
+                    break
+                if not isinstance(item, dict):
+                    continue
+                front = str(item.get("front", "")).strip()
+                back = str(item.get("back", "")).strip()
+                if not front or not back:
+                    continue
+                fkey = front.lower()
+                if fkey in seen_fronts:
+                    continue
+                seen_fronts.add(fkey)
+                choices = [str(c).strip() for c in (item.get("choices") or []) if str(c).strip()]
+                try:
+                    ans_idx = int(item.get("answer_index", 0))
+                except (TypeError, ValueError):
+                    ans_idx = 0
+                if len(choices) < 2 or not (0 <= ans_idx < len(choices)):
+                    choices = [back, "Konsep lain yang tidak tepat", "Pernyataan berlawanan", "Tidak termasuk dalam materi"]
+                    ans_idx = 0
+                all_valid.append(
+                    {
+                        "front": front,
+                        "back": back,
+                        "topic": str(item.get("topic") or "Konsep").strip()[:40],
+                        "choices": choices[:4],
+                        "answer_index": ans_idx,
+                    }
+                )
+
+        if all_valid:
+            return {
+                "cards": all_valid,
+                "count": len(all_valid),
+                "engine": "gemini",
+                "model": used_model,
+                "language": lang_code,
+                "language_label": lang_label,
+            }
+
+    offline_limit = 60 if is_auto else requested
+    cards = _build_offline_flashcards(cleaned, offline_limit, lang_code)
     return {
         "cards": cards,
         "count": len(cards),
@@ -614,3 +664,95 @@ def generate_academic_outline(
                     }
 
     return _build_offline_outline(cleaned, dtype, dlevel)
+
+
+# ==================== 4. MERMAID DIAGRAM & MIND MAP GENERATOR ====================
+
+def _sanitize_mermaid_label(text: str) -> str:
+    return re.sub(r'["`\[\](){}<>]', "", text).replace("\n", " ").strip()[:65]
+
+
+def _build_offline_diagram(text: str, diagram_type: str) -> str:
+    raw_lines = [re.sub(r"^[\s\-*•\d.)#]+", "", ln).strip() for ln in text.splitlines() if ln.strip()]
+    if len(raw_lines) < 2:
+        raw_lines = [s.strip() for s in re.split(r"(?<=[.!?])\s+|[,;]\s+", text.strip()) if len(s.strip()) >= 3]
+    nodes = [_sanitize_mermaid_label(x) for x in raw_lines if _sanitize_mermaid_label(x)][:12]
+    if not nodes:
+        nodes = ["Topik Utama", "Tahap 1", "Tahap 2", "Hasil"]
+
+    if diagram_type == "mindmap":
+        root = nodes[0]
+        children = nodes[1:] or ["Konsep Inti", "Contoh", "Kesimpulan"]
+        lines = ["mindmap", f"  root(({root}))"]
+        for ch in children:
+            lines.append(f"    {ch}")
+        return "\n".join(lines)
+
+    if diagram_type == "sequence":
+        lines = ["sequenceDiagram", "  participant A as Pengguna", "  participant B as Sistem"]
+        for idx, step in enumerate(nodes[:8]):
+            if idx % 2 == 0:
+                lines.append(f"  A->>B: {step}")
+            else:
+                lines.append(f"  B-->>A: {step}")
+        return "\n".join(lines)
+
+    # Default: flowchart TD
+    lines = ["flowchart TD"]
+    for idx, label in enumerate(nodes):
+        nid = f"N{idx}"
+        shape = f'{nid}(["{label}"])' if idx in (0, len(nodes) - 1) else f'{nid}["{label}"]'
+        lines.append(f"  {shape}")
+        if idx > 0:
+            lines.append(f"  N{idx - 1} --> {nid}")
+    return "\n".join(lines)
+
+
+def generate_diagram_code(
+    text: str,
+    diagram_type: str = "flowchart",
+    use_gemini: bool = False,
+    gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
+) -> dict[str, Any]:
+    """Generate clean Mermaid diagram code (flowchart, mindmap, sequence) from notes or a topic."""
+    cleaned = (text or "").strip()
+    if len(cleaned) < 4:
+        raise ValueError("Masukkan topik atau daftar poin minimal 4 karakter.")
+
+    dtype = diagram_type.lower().strip()
+    if dtype not in {"flowchart", "mindmap", "sequence"}:
+        dtype = "flowchart"
+
+    if use_gemini:
+        header_hint = {
+            "flowchart": "flowchart TD (gunakan label dalam tanda kutip ganda seperti A[\"Label\"])",
+            "mindmap": "mindmap (gunakan root((Topik Utama)) dan indentasi 2 spasi untuk cabang)",
+            "sequence": "sequenceDiagram (gunakan participant dan panah ->> / -->>)",
+        }[dtype]
+        prompt = (
+            f"Ubah teks/topik berikut menjadi kode Mermaid `{header_hint}` yang rapi, ringkas, dan bebas syntax error.\n"
+            f"Aturan PENTING:\n"
+            f"- Hindari tanda kurung atau tanda kutip ganda di dalam teks label.\n"
+            f"- Maksimal 12 simpul agar enak dibaca di PowerPoint.\n"
+            f"- Kembalikan HANYA kode Mermaid mentah tanpa kalimat pengantar dan tanpa pagar ```.\n\n"
+            f"TEKS:\n{cleaned[:5000]}"
+        )
+        raw, model = gemini_generate_text(
+            prompt=prompt,
+            system_instruction="Kamu ahli visualisasi diagram Mermaid. Balas hanya dengan kode Mermaid valid.",
+            tier=gemini_tier,
+            api_key=gemini_api_key,
+        )
+        if raw:
+            code = re.sub(r"^```(?:mermaid)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE).strip()
+            valid_starts = ("flowchart", "graph", "mindmap", "sequenceDiagram")
+            if any(code.startswith(p) for p in valid_starts):
+                return {"mermaid_code": code, "diagram_type": dtype, "engine": "gemini", "model": model}
+
+    return {
+        "mermaid_code": _build_offline_diagram(cleaned, dtype),
+        "diagram_type": dtype,
+        "engine": "builtin",
+        "model": "builtin-diagram-builder",
+    }

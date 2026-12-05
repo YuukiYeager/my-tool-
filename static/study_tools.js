@@ -59,6 +59,11 @@
       renderFavSection();
     }
 
+    const STAR_OUTLINE_SVG =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+    const STAR_FILLED_SVG =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+
     function syncStars() {
       qa(".tool-card", grid).forEach((card) => {
         const key = cardKey(card);
@@ -66,7 +71,7 @@
         const btn = q(".fav-star-btn", card);
         if (btn) {
           btn.classList.toggle("pinned", isPinned);
-          btn.textContent = isPinned ? "★" : "☆";
+          btn.innerHTML = isPinned ? STAR_FILLED_SVG : STAR_OUTLINE_SVG;
           btn.title = isPinned ? "Lepas dari Favorit" : "Sematkan ke Favorit";
           btn.setAttribute("aria-pressed", String(isPinned));
         }
@@ -110,7 +115,7 @@
       btn.type = "button";
       btn.className = "fav-star-btn";
       btn.setAttribute("aria-label", "Sematkan ke Favorit");
-      btn.textContent = "☆";
+      btn.innerHTML = STAR_OUTLINE_SVG;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const title = q("h4", card)?.textContent?.trim() || "Alat";
@@ -140,6 +145,7 @@
       { key: "mytool_gpa_courses", label: "🎓 Mata Kuliah IPK", isArray: true },
       { key: "mytool_tasks", label: "✅ Tugas Pomodoro", isArray: true },
       { key: "mytool_lecture_notes", label: "🎙️ Catatan Rekaman", isArray: true },
+      { key: "mytool_countdowns_v1", label: "⏳ Countdown Ujian", isArray: true },
       { key: "mytool_fav_tools_v1", label: "⭐ Alat Favorit", isArray: true },
     ];
 
@@ -875,21 +881,59 @@
       }
     });
 
+    const fcFileInput = q("#fcFileInput");
+    const fcFilePill = q("#fcFilePill");
+    const fcClearFileBtn = q("#fcClearFileBtn");
+    let fcSelectedFile = null;
+
+    function clearSelectedFcFile() {
+      fcSelectedFile = null;
+      if (fcFileInput) fcFileInput.value = "";
+      if (fcFilePill) fcFilePill.textContent = "Belum ada file dipilih";
+      fcClearFileBtn?.classList.add("hidden");
+    }
+
+    q("#fcUploadFileBtn")?.addEventListener("click", () => fcFileInput?.click());
+    fcClearFileBtn?.addEventListener("click", clearSelectedFcFile);
+    fcFileInput?.addEventListener("change", () => {
+      const f = fcFileInput.files?.[0];
+      if (!f) return;
+      fcSelectedFile = f;
+      if (fcFilePill) fcFilePill.textContent = `📄 ${f.name} (${formatBytes(f.size)})`;
+      fcClearFileBtn?.classList.remove("hidden");
+      showToast(`File "${f.name}" siap dijadikan Flashcard AI!`, "success");
+    });
+
     genBtn?.addEventListener("click", async () => {
       const text = sourceArea.value.trim();
-      if (text.length < 20) return showToast("Masukkan materi minimal 20 karakter dulu.", "error");
+      if (!fcSelectedFile && text.length < 20) {
+        return showToast("Upload file PDF/TXT/Foto ATAU masukkan materi minimal 20 karakter.", "error");
+      }
       genBtn.disabled = true;
-      genBtn.textContent = "⏳ Membuat kartu...";
+      genBtn.textContent = fcSelectedFile ? "⏳ Membaca file & membuat kartu..." : "⏳ Membuat kartu...";
       try {
-        const res = await fetch("/api/study/flashcards", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            count: Number(countSelect?.value || 6),
-            ...getGeminiPayload(),
-          }),
-        });
+        const countVal = Number(countSelect?.value ?? 0);
+        const gCfg = getGeminiPayload();
+        let res;
+        if (fcSelectedFile) {
+          const fd = new FormData();
+          fd.append("file", fcSelectedFile);
+          fd.append("count", String(countVal));
+          fd.append("use_gemini", String(Boolean(gCfg.use_gemini)));
+          if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
+          fd.append("gemini_tier", gCfg.gemini_tier || "fast");
+          res = await fetch("/api/study/flashcards-from-file", { method: "POST", body: fd });
+        } else {
+          res = await fetch("/api/study/flashcards", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text,
+              count: countVal,
+              ...gCfg,
+            }),
+          });
+        }
         if (!res.ok) throw new Error(await parseErrorResponse(res));
         const data = await res.json();
         const deck = activeDeck();
@@ -898,7 +942,13 @@
         persist();
         renderDecksDropdown();
         renderDeckCardsList();
-        showToast(`${freshCards.length} flashcard siap dipelajari (${data.engine === "gemini" ? "Gemini AI" : "Built-in"})!`, "success");
+        showToast(
+          `${freshCards.length} flashcard berhasil dibuat${data.source_file ? ` dari ${data.source_file}` : ""} (${
+            data.engine === "gemini" ? "Gemini AI" : "Built-in"
+          })!`,
+          "success"
+        );
+        clearSelectedFcFile();
         setTab("study");
       } catch (err) {
         showToast(err.message, "error");

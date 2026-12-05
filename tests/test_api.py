@@ -814,3 +814,106 @@ def test_study_flashcards_translate_and_outline_builtin() -> None:
     assert len(ol_data["sections"]) >= 5
     assert len(ol_data["scholar_queries"]) >= 3
     assert "# Kerangka" in ol_data["markdown"]
+
+
+def test_pdf_annotate_protect_unlock_and_zip_batch() -> None:
+    import json
+    import zipfile
+
+    pdf_bytes = _make_blank_pdf(num_pages=2)
+    sig_buf = io.BytesIO()
+    Image.new("RGBA", (180, 60), (20, 40, 180, 180)).save(sig_buf, format="PNG")
+    sig_bytes = sig_buf.getvalue()
+
+    ann = _request(
+        "POST",
+        "/api/pdf/annotate",
+        files=[
+            ("file", ("surat.pdf", pdf_bytes, "application/pdf")),
+            ("signature", ("ttd.png", sig_bytes, "image/png")),
+        ],
+        data={
+            "sig_pages": "last",
+            "sig_pos": "bottom-right",
+            "watermark_text": "NIM 2025001",
+            "add_page_numbers": "true",
+            "page_num_format": "Hal {n}/{total}",
+        },
+    )
+    assert ann.status_code == 200, ann.text
+    assert ann.headers["x-page-count"] == "2"
+    r_ann = PdfReader(io.BytesIO(ann.content))
+    assert len(r_ann.pages) == 2
+    assert "Hal 1/2" in (r_ann.pages[0].extract_text() or "")
+    assert "NIM 2025001" in (r_ann.pages[1].extract_text() or "")
+
+    # Protect then unlock
+    locked = _request(
+        "POST",
+        "/api/pdf/protect",
+        files=[("file", ("khs.pdf", pdf_bytes, "application/pdf"))],
+        data={"password": "kampus2026"},
+    )
+    assert locked.status_code == 200, locked.text
+    assert PdfReader(io.BytesIO(locked.content)).is_encrypted
+
+    wrong = _request(
+        "POST",
+        "/api/pdf/unlock",
+        files=[("file", ("khs.pdf", locked.content, "application/pdf"))],
+        data={"password": "salah"},
+    )
+    assert wrong.status_code == 400
+
+    unlocked = _request(
+        "POST",
+        "/api/pdf/unlock",
+        files=[("file", ("khs.pdf", locked.content, "application/pdf"))],
+        data={"password": "kampus2026"},
+    )
+    assert unlocked.status_code == 200, unlocked.text
+    assert not PdfReader(io.BytesIO(unlocked.content)).is_encrypted
+
+    # Batch rename + ZIP
+    zb = _request(
+        "POST",
+        "/api/files/zip-batch",
+        files=[
+            ("files", ("a.txt", b"isi satu", "text/plain")),
+            ("files", ("b.txt", b"isi dua", "text/plain")),
+        ],
+        data={"names_json": json.dumps(["Lampiran_01.txt", "Lampiran_02.txt"]), "zip_name": "tugas.zip"},
+    )
+    assert zb.status_code == 200, zb.text
+    with zipfile.ZipFile(io.BytesIO(zb.content)) as zf:
+        assert sorted(zf.namelist()) == ["Lampiran_01.txt", "Lampiran_02.txt"]
+
+
+def test_flashcards_from_file_unlimited_and_diagram() -> None:
+    txt_content = (
+        "Algoritma adalah urutan langkah logis untuk menyelesaikan masalah komputasi.\n"
+        "Kompleksitas Waktu merupakan ukuran jumlah operasi yang dibutuhkan algoritma terhadap ukuran input.\n"
+        "Stack adalah struktur data linear dengan prinsip Last In First Out (LIFO).\n"
+        "Queue merupakan struktur data linear dengan prinsip First In First Out (FIFO).\n"
+        "Binary Search adalah teknik pencarian pada array terurut dengan membagi ruang pencarian menjadi dua.\n"
+        "Hash Table: struktur data yang memetakan kunci ke nilai menggunakan fungsi hash untuk akses cepat."
+    ).encode("utf-8")
+
+    fc_file = _request(
+        "POST",
+        "/api/study/flashcards-from-file",
+        files=[("file", ("materi-algo.txt", txt_content, "text/plain"))],
+        data={"count": "0", "use_gemini": "false"},
+    )
+    assert fc_file.status_code == 200, fc_file.text
+    data = fc_file.json()
+    assert data["source_file"] == "materi-algo.txt"
+    assert len(data["cards"]) >= 5
+
+    diag = _request(
+        "POST",
+        "/api/study/diagram",
+        json={"text": "Mulai\nAmbil Data\nAnalisis Statistik\nKesimpulan", "diagram_type": "mindmap", "use_gemini": False},
+    )
+    assert diag.status_code == 200, diag.text
+    assert diag.json()["mermaid_code"].startswith("mindmap")

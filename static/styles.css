@@ -3054,7 +3054,7 @@ body.sidebar-open .scroll-top-btn {
   }
 
   .content {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
   }
 
   .toast-container {
@@ -3388,15 +3388,21 @@ body.sidebar-open .scroll-top-btn {
   right: 12px;
   width: 32px;
   height: 32px;
+  padding: 0;
+  line-height: 0;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text-muted);
-  font-size: 0.95rem;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s, transform 0.12s, background 0.15s;
+}
+
+.fav-star-btn svg {
+  display: block;
 }
 
 .fav-star-btn:hover {
@@ -3757,6 +3763,9 @@ body.sidebar-open .scroll-top-btn {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
   font-size: 0.82rem;
 }
 
@@ -3795,5 +3804,231 @@ body.sidebar-open .scroll-top-btn {
   #syncModalTitle {
     font-size: clamp(0.98rem, 4vw, 1.12rem);
     line-height: 1.3;
+  }
+}
+
+
+/* ==================== APPLE PENCIL CANVAS & 8 NEW ADVANCED TOOLS ==================== */
+.input-clear-wrap > .hidden ~ .input-clear-btn {
+  display: none !important;
+}
+
+.note-sketch-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sketch-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.sketch-ink {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid var(--border-strong);
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.sketch-ink.active {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text);
+}
+
+.sketch-canvas-wrap {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: #ffffff;
+  overflow: hidden;
+}
+
+.sketch-canvas-wrap.paper-lined {
+  background-image: linear-gradient(transparent 31px, rgba(99, 102, 241, 0.2) 31px, rgba(99, 102, 241, 0.2) 32px);
+  background-size: 100% 32px;
+}
+
+.sketch-canvas-wrap.paper-grid {
+  background-image:
+    linear-gradient(rgba(99, 102, 241, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 102, 241, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.sketch-canvas-wrap.paper-dotted {
+  background-image: radial-gradient(rgba(100, 116, 139, 0.4) 1.2px, transparent 1.2px);
+  background-size: 20px 20px;
+}
+
+.sketch-canvas-wrap canvas,
+.sign-pad-wrap canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.sign-pad-wrap {
+  width: 100%;
+  height: 150px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.sign-pad-wrap canvas {
+  height: 100%;
+}
+
+/* Mermaid Diagram Preview */
+.diag-preview-box {
+  min-height: 280px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid var(--border);
+  overflow: auto;
+  display: grid;
+  place-items: center;
+}
+
+.diag-preview-box svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Diff Checker */
+.diff-output-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.92rem;
+}
+
+.diff-add {
+  background: rgba(16, 185, 129, 0.22);
+  color: var(--success);
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+
+.diff-del {
+  background: rgba(244, 63, 94, 0.2);
+  color: var(--danger);
+  text-decoration: line-through;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+
+/* Countdown Cards */
+.cd-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cd-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cd-timer-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.cd-timer-grid.is-urgent .cd-unit {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.cd-timer-grid.is-passed .cd-unit {
+  opacity: 0.6;
+}
+
+.cd-unit {
+  text-align: center;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.cd-unit strong {
+  display: block;
+  font-size: 1.05rem;
+}
+
+.cd-unit span {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+/* Clean Table Preview */
+.tbl-preview-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.clean-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.clean-table th,
+.clean-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.clean-table th {
+  background: var(--bg-elevated);
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .notes-mode-seg {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .notes-mode-seg .seg-btn {
+    padding: 8px 4px;
+    font-size: 0.75rem;
   }
 }

@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import re
 import unicodedata
 import zipfile
+import zlib
 from typing import Iterable
 
 from PIL import Image, ImageOps
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    DecodedStreamObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    NumberObject,
+)
 
 
 COMPRESSION_PRESETS = {
@@ -461,3 +470,269 @@ def extract_pdf_images_zip(pdf_bytes: bytes) -> tuple[bytes, int]:
     if count == 0:
         raise ValueError("Tidak ditemukan gambar tertanam di dalam file PDF ini.")
     return buf.getvalue(), count
+
+
+def _pdf_escape_text(text: str) -> str:
+    """Escape ASCII text for safe PDF Type1 Helvetica string literal."""
+    safe = text.encode("latin-1", errors="ignore").decode("latin-1")
+    return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _make_overlay_page(
+    width: float,
+    height: float,
+    watermark_text: str = "",
+    page_num_text: str = "",
+    page_num_pos: str = "bottom-center",
+    sig_rgba: Image.Image | None = None,
+    sig_pos: str = "bottom-right",
+    sig_width_pt: float = 150.0,
+) -> PdfReader:
+    """Build a single transparent vector+alpha-image PDF page overlay using pure pypdf."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=width, height=height)
+
+    resources = DictionaryObject()
+    fonts = DictionaryObject(
+        {
+            NameObject("/F1"): DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Font"),
+                    NameObject("/Subtype"): NameObject("/Type1"),
+                    NameObject("/BaseFont"): NameObject("/Helvetica"),
+                }
+            )
+        }
+    )
+    resources[NameObject("/Font")] = fonts
+    extgstate = DictionaryObject(
+        {
+            NameObject("/GSWM"): DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/ExtGState"),
+                    NameObject("/ca"): FloatObject(0.18),
+                    NameObject("/CA"): FloatObject(0.18),
+                }
+            ),
+            NameObject("/GS1"): DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/ExtGState"),
+                    NameObject("/ca"): FloatObject(1.0),
+                    NameObject("/CA"): FloatObject(1.0),
+                }
+            ),
+        }
+    )
+    resources[NameObject("/ExtGState")] = extgstate
+
+    cmds: list[str] = []
+
+    if watermark_text.strip():
+        wm = _pdf_escape_text(watermark_text.strip()[:80])
+        font_size = max(18.0, min(46.0, width / max(10, len(wm) * 0.65)))
+        ang = math.radians(35)
+        cos_a, sin_a = math.cos(ang), math.sin(ang)
+        est_w = len(wm) * font_size * 0.52
+        cx = width / 2.0 - (est_w * cos_a) / 2.0
+        cy = height / 2.0 - (est_w * sin_a) / 2.0
+        cmds.append(
+            f"q /GSWM gs 0.35 0.40 0.52 rg BT /F1 {font_size:.1f} Tf "
+            f"{cos_a:.4f} {sin_a:.4f} {-sin_a:.4f} {cos_a:.4f} {cx:.1f} {cy:.1f} Tm ({wm}) Tj ET Q"
+        )
+
+    if page_num_text.strip():
+        pn = _pdf_escape_text(page_num_text.strip())
+        p_size = 10.5
+        est_pw = len(pn) * p_size * 0.52
+        if page_num_pos == "bottom-right":
+            px, py = max(24.0, width - est_pw - 32.0), 22.0
+        elif page_num_pos == "top-right":
+            px, py = max(24.0, width - est_pw - 32.0), height - 28.0
+        else:
+            px, py = max(24.0, (width - est_pw) / 2.0), 22.0
+        cmds.append(f"q /GS1 gs 0.25 0.28 0.34 rg BT /F1 {p_size:.1f} Tf 1 0 0 1 {px:.1f} {py:.1f} Tm ({pn}) Tj ET Q")
+
+    if sig_rgba is not None:
+        rgba = sig_rgba.convert("RGBA")
+        if max(rgba.width, rgba.height) > 900:
+            rgba.thumbnail((900, 900), Image.Resampling.LANCZOS)
+        iw, ih = rgba.size
+        rgb_bytes = rgba.convert("RGB").tobytes()
+        alpha_bytes = rgba.split()[3].tobytes()
+
+        smask = DecodedStreamObject()
+        smask.set_data(alpha_bytes)
+        smask.update(
+            {
+                NameObject("/Type"): NameObject("/XObject"),
+                NameObject("/Subtype"): NameObject("/Image"),
+                NameObject("/Width"): NumberObject(iw),
+                NameObject("/Height"): NumberObject(ih),
+                NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+                NameObject("/BitsPerComponent"): NumberObject(8),
+            }
+        )
+        smask_ref = writer._add_object(smask)
+
+        xobj = DecodedStreamObject()
+        xobj.set_data(rgb_bytes)
+        xobj.update(
+            {
+                NameObject("/Type"): NameObject("/XObject"),
+                NameObject("/Subtype"): NameObject("/Image"),
+                NameObject("/Width"): NumberObject(iw),
+                NameObject("/Height"): NumberObject(ih),
+                NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+                NameObject("/BitsPerComponent"): NumberObject(8),
+                NameObject("/SMask"): smask_ref,
+            }
+        )
+        xobj_ref = writer._add_object(xobj)
+        resources[NameObject("/XObject")] = DictionaryObject({NameObject("/SIG1"): xobj_ref})
+
+        draw_w = max(60.0, min(width * 0.65, float(sig_width_pt)))
+        draw_h = draw_w * (ih / max(iw, 1))
+        margin = 36.0
+        if sig_pos == "bottom-left":
+            sx, sy = margin, margin + 12.0
+        elif sig_pos == "bottom-center":
+            sx, sy = (width - draw_w) / 2.0, margin + 12.0
+        elif sig_pos == "top-right":
+            sx, sy = width - draw_w - margin, height - draw_h - margin
+        else:  # bottom-right
+            sx, sy = width - draw_w - margin, margin + 12.0
+        cmds.append(f"q /GS1 gs {draw_w:.1f} 0 0 {draw_h:.1f} {sx:.1f} {sy:.1f} cm /SIG1 Do Q")
+
+    stream = DecodedStreamObject()
+    stream.set_data("\n".join(cmds).encode("latin-1", errors="ignore"))
+    page[NameObject("/Resources")] = resources
+    page[NameObject("/Contents")] = writer._add_object(stream)
+
+    out = io.BytesIO()
+    writer.write(out)
+    return PdfReader(io.BytesIO(out.getvalue()))
+
+
+def annotate_pdf(
+    pdf_bytes: bytes,
+    signature_png: bytes | None = None,
+    sig_pages: str = "last",
+    sig_pos: str = "bottom-right",
+    sig_width_pt: float = 150.0,
+    watermark_text: str = "",
+    add_page_numbers: bool = False,
+    page_num_format: str = "Halaman {n} dari {total}",
+    page_num_pos: str = "bottom-center",
+) -> tuple[bytes, int]:
+    """Stamp transparent PNG signature, diagonal watermark, and/or page numbers onto a PDF."""
+    if not signature_png and not watermark_text.strip() and not add_page_numbers:
+        raise ValueError("Pilih minimal 1 elemen: tanda tangan, watermark, atau nomor halaman.")
+
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password. Buka kunci dulu di menu Kunci/Buka PDF.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    total = len(reader.pages)
+    if total == 0:
+        raise ValueError("PDF tidak memiliki halaman.")
+
+    sig_img: Image.Image | None = None
+    if signature_png:
+        try:
+            with Image.open(io.BytesIO(signature_png)) as opened:
+                sig_img = opened.convert("RGBA").copy()
+        except Exception as exc:
+            raise ValueError(f"Gambar tanda tangan tidak valid: {exc}") from exc
+
+    sig_page_set: set[int] = set()
+    if sig_img is not None:
+        sp = (sig_pages or "last").strip().lower()
+        if sp == "all":
+            sig_page_set = set(range(1, total + 1))
+        elif sp == "first":
+            sig_page_set = {1}
+        elif sp == "last":
+            sig_page_set = {total}
+        else:
+            sig_page_set = {idx + 1 for idx in parse_page_ranges(sp, total)}
+
+    writer = PdfWriter()
+    for p_idx, page in enumerate(reader.pages, start=1):
+        w = float(page.mediabox.width)
+        h = float(page.mediabox.height)
+        p_sig = sig_img if p_idx in sig_page_set else None
+        p_num = ""
+        if add_page_numbers:
+            fmt = page_num_format or "{n} / {total}"
+            p_num = fmt.replace("{n}", str(p_idx)).replace("{total}", str(total))
+
+        added = writer.add_page(page)
+        if p_sig is not None or watermark_text.strip() or p_num:
+            overlay_reader = _make_overlay_page(
+                width=w,
+                height=h,
+                watermark_text=watermark_text,
+                page_num_text=p_num,
+                page_num_pos=page_num_pos,
+                sig_rgba=p_sig,
+                sig_pos=sig_pos,
+                sig_width_pt=sig_width_pt,
+            )
+            added.merge_page(overlay_reader.pages[0])
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue(), total
+
+
+def protect_pdf(pdf_bytes: bytes, password: str) -> bytes:
+    """Encrypt a PDF file with a user password."""
+    pw = (password or "").strip()
+    if len(pw) < 3:
+        raise ValueError("Password PDF minimal 3 karakter.")
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("PDF ini sudah terkunci password.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    writer.encrypt(user_password=pw)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def unlock_pdf(pdf_bytes: bytes, password: str) -> bytes:
+    """Decrypt a password-protected PDF using the owner/user password."""
+    pw = password or ""
+    if not pw:
+        raise ValueError("Masukkan password PDF terlebih dahulu.")
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if not reader.is_encrypted:
+            raise ValueError("PDF ini tidak terkunci password.")
+        status = reader.decrypt(pw)
+        if status == 0:
+            raise ValueError("Password salah — gagal membuka kunci PDF.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File PDF tidak dapat dibuka: {exc}") from exc
+
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()

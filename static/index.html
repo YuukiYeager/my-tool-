@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.0.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -53,6 +53,15 @@
           </button>
           <button class="nav-item" data-tool="doc-scanner">
             <span class="nav-icon">📷</span><span>Scan Dokumen ke PDF</span>
+          </button>
+          <button class="nav-item" data-tool="pdf-sign">
+            <span class="nav-icon">✍️</span><span>TTD &amp; Nomor Halaman PDF</span>
+          </button>
+          <button class="nav-item" data-tool="pdf-security">
+            <span class="nav-icon">🔒</span><span>Kunci &amp; Buka PDF</span>
+          </button>
+          <button class="nav-item" data-tool="zip-batch">
+            <span class="nav-icon">📦</span><span>Kemas ZIP &amp; Rename</span>
           </button>
           <button class="nav-item" data-tool="pdf-extract">
             <span class="nav-icon">📄</span><span>Ekstrak Teks &amp; Gambar PDF</span>
@@ -101,6 +110,15 @@
           <button class="nav-item" data-tool="outline-maker">
             <span class="nav-icon">📐</span><span>Kerangka Makalah &amp; PPT</span>
           </button>
+          <button class="nav-item" data-tool="diagram-maker">
+            <span class="nav-icon">🗺️</span><span>Diagram &amp; Mind Map</span>
+          </button>
+          <button class="nav-item" data-tool="diff-checker">
+            <span class="nav-icon">🔍</span><span>Bandingkan 2 Teks (Diff)</span>
+          </button>
+          <button class="nav-item" data-tool="table-maker">
+            <span class="nav-icon">📊</span><span>Pembuat Tabel Rapih</span>
+          </button>
         </div>
 
         <div class="nav-group">
@@ -113,6 +131,12 @@
           </button>
           <button class="nav-item" data-tool="schedule">
             <span class="nav-icon">📅</span><span>Jadwal Kuliah</span>
+          </button>
+          <button class="nav-item" data-tool="countdown">
+            <span class="nav-icon">⏳</span><span>Countdown Ujian &amp; Sidang</span>
+          </button>
+          <button class="nav-item" data-tool="stat-converter">
+            <span class="nav-icon">🧮</span><span>Statistik &amp; Konverter</span>
           </button>
           <button class="nav-item" data-tool="lecture-recorder">
             <span class="nav-icon">🎙️</span><span>Rekam &amp; Transkrip Kuliah</span>
@@ -191,7 +215,7 @@
             <h3>Pilih Utilitas</h3>
             <div class="inline-btns">
               <button id="dashSyncBtn" type="button" class="mini-btn" title="Ekspor atau impor semua data HP ↔ PC">💾 Backup Data</button>
-              <span id="toolCountLabel" class="muted">25 alat siap pakai</span>
+              <span id="toolCountLabel" class="muted">33 alat siap pakai</span>
             </div>
           </div>
 
@@ -235,6 +259,21 @@
               <div class="tool-card-icon accent-emerald">📷</div>
               <h4>Scan Dokumen ke PDF</h4>
               <p>Foto beberapa lembar catatan via kamera HP, rapikan kontras ala scan, lalu gabung jadi 1 PDF.</p>
+            </article>
+            <article class="tool-card" data-jump="pdf-sign" data-keywords="tanda tangan signature ttd pdf watermark nomor halaman page number surat">
+              <div class="tool-card-icon accent-blue">✍️</div>
+              <h4>TTD &amp; Nomor Halaman PDF</h4>
+              <p>Gambar tanda tangan pakai jari/Apple Pencil, beri watermark NIM/Nama, &amp; tambah nomor halaman PDF.</p>
+            </article>
+            <article class="tool-card" data-jump="pdf-security" data-keywords="kunci lock protect buka unlock password enkripsi pdf aman ktm transkrip">
+              <div class="tool-card-icon accent-rose">🔒</div>
+              <h4>Kunci &amp; Buka Password PDF</h4>
+              <p>Pasang password pengaman pada PDF penting atau buka kunci PDF yang sudah diketahui sandinya.</p>
+            </article>
+            <article class="tool-card" data-jump="zip-batch" data-keywords="zip kompres arsip arsipkan rename ganti nama banyak file massal lampiran">
+              <div class="tool-card-icon accent-amber">📦</div>
+              <h4>Kemas ZIP &amp; Rename Massal</h4>
+              <p>Ubah nama banyak file sekaligus secara berurutan lalu kemas jadi 1 arsip .ZIP siap kirim ke LMS.</p>
             </article>
             <article class="tool-card" data-jump="pdf-extract" data-keywords="pdf extract teks text gambar images zip salin jurnal makalah">
               <div class="tool-card-icon accent-blue">📄</div>
@@ -295,6 +334,31 @@
               <div class="tool-card-icon accent-rose">📐</div>
               <h4>Kerangka Makalah &amp; PPT</h4>
               <p>Susun struktur bab makalah, skripsi, atau slide presentasi + rekomendasi judul &amp; kata kunci Google Scholar.</p>
+            </article>
+            <article class="tool-card" data-jump="diagram-maker" data-keywords="diagram flowchart mind map bagan mermaid visual ppt presentasi png svg">
+              <div class="tool-card-icon accent-indigo">🗺️</div>
+              <h4>Diagram &amp; Mind Map</h4>
+              <p>Ubah poin materi jadi flowchart, mind map, atau diagram alur otomatis — langsung unduh PNG/SVG untuk PPT.</p>
+            </article>
+            <article class="tool-card" data-jump="diff-checker" data-keywords="diff bandingkan teks revisi dosen perbandingan kalimat perubahan">
+              <div class="tool-card-icon accent-teal">🔍</div>
+              <h4>Pembanding 2 Teks (Diff)</h4>
+              <p>Bandingkan draf lama vs revisi baru untuk melihat kata yang ditambah atau dihapus dengan sorotan warna.</p>
+            </article>
+            <article class="tool-card" data-jump="table-maker" data-keywords="tabel table csv excel sheets markdown html gambar png data">
+              <div class="tool-card-icon accent-emerald">📊</div>
+              <h4>Pembuat Tabel Rapih</h4>
+              <p>Tempel data Excel/CSV → ubah jadi tabel Markdown, HTML, CSV, atau gambar PNG tajam untuk laporan.</p>
+            </article>
+            <article class="tool-card" data-jump="stat-converter" data-keywords="statistik mean median modus standar deviasi varians konverter satuan hijriah masehi kalkulator">
+              <div class="tool-card-icon accent-purple">🧮</div>
+              <h4>Statistik &amp; Konverter Kuliah</h4>
+              <p>Hitung mean, median, standar deviasi &amp; kuartil, konversi satuan/data, serta kalender Masehi ↔ Hijriah.</p>
+            </article>
+            <article class="tool-card" data-jump="countdown" data-keywords="countdown hitung mundur uts uas sidang skripsi krs deadline ujian">
+              <div class="tool-card-icon accent-orange">⏳</div>
+              <h4>Countdown Ujian &amp; Sidang</h4>
+              <p>Hitung mundur live H-berapa menuju UTS, UAS, KRS, atau Sidang Skripsi lengkap dengan progres persiapan.</p>
             </article>
             <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic kompres audio perkecil mp3 m4a wav">
               <div class="tool-card-icon accent-rose">🎙️</div>
@@ -1323,7 +1387,8 @@
               <div class="notes-mode-row">
                 <div class="segmented notes-mode-seg" role="tablist" aria-label="Mode editor catatan">
                   <button type="button" class="seg-btn active" data-note-mode="edit">✏️ Edit</button>
-                  <button type="button" class="seg-btn" data-note-mode="preview">👁️ Pratinjau &amp; Checklist</button>
+                  <button type="button" class="seg-btn" data-note-mode="preview">👁️ Pratinjau</button>
+                  <button type="button" class="seg-btn" data-note-mode="draw">🖊️ Pena / Pencil</button>
                 </div>
                 <div class="inline-btns">
                   <button type="button" class="mini-btn note-dir-btn active" data-note-dir="auto">Auto</button>
@@ -1348,6 +1413,52 @@
               <textarea id="noteBodyInput" rows="13" dir="auto" class="input text-area-lg bidi-text note-body-input" placeholder="Tulis catatan kuliah, checklist (- [ ] tugas), rumus, atau ide penting di sini...&#10;&#10;Tips: Gunakan tombol ☑️ Checklist lalu buka tab 👁️ Pratinjau untuk mencentang daftar tugas langsung!"></textarea>
 
               <div id="notePreviewBox" class="notes-preview hidden" dir="auto"></div>
+
+              <!-- Apple Pencil / Stylus / Tablet Handwriting Canvas -->
+              <div id="noteSketchStage" class="note-sketch-stage hidden">
+                <div class="sketch-toolbar">
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <button type="button" class="mini-btn active" data-sketch-tool="pen">🖊️ Pena</button>
+                    <button type="button" class="mini-btn" data-sketch-tool="highlighter">🖍️ Stabilo</button>
+                    <button type="button" class="mini-btn" data-sketch-tool="eraser">🧽 Hapus</button>
+                  </div>
+                  <div id="sketchColorDots" class="note-color-dots" aria-label="Warna tinta pena">
+                    <button type="button" class="sketch-ink active" data-ink="#0f172a" style="background:#0f172a;" title="Hitam"></button>
+                    <button type="button" class="sketch-ink" data-ink="#2563eb" style="background:#2563eb;" title="Biru"></button>
+                    <button type="button" class="sketch-ink" data-ink="#dc2626" style="background:#dc2626;" title="Merah"></button>
+                    <button type="button" class="sketch-ink" data-ink="#059669" style="background:#059669;" title="Hijau"></button>
+                    <button type="button" class="sketch-ink" data-ink="#7c3aed" style="background:#7c3aed;" title="Ungu"></button>
+                    <button type="button" class="sketch-ink" data-ink="#f59e0b" style="background:#f59e0b;" title="Kuning Stabilo"></button>
+                  </div>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <label class="tiny muted" for="notePenSize">Tebal:</label>
+                    <input id="notePenSize" type="range" min="1" max="16" value="3" style="width: 78px; accent-color: var(--primary);" />
+                    <select id="notePaperSelect" class="input" style="width: auto; padding: 4px 8px; font-size: 0.78rem;">
+                      <option value="lined" selected>📄 Kertas Bergaris</option>
+                      <option value="grid">▦ Kertas Kotak</option>
+                      <option value="dotted">⋯ Kertas Titik</option>
+                      <option value="plain">⬜ Polos Putih</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="sketch-toolbar" style="justify-content: space-between;">
+                  <label class="rec-check" style="margin-left: 0; font-size: 0.8rem;">
+                    <input id="notePalmRejectCheck" type="checkbox" />
+                    <span>🖐️ Hanya Apple Pencil / Stylus (Palm Rejection iPad/Tablet)</span>
+                  </label>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <button id="noteSketchUndoBtn" type="button" class="mini-btn" title="Urungkan">↶ Undo</button>
+                    <button id="noteSketchRedoBtn" type="button" class="mini-btn" title="Ulangi">↷ Redo</button>
+                    <button id="noteSketchOcrBtn" type="button" class="mini-btn" title="Baca tulisan tangan jadi teks">🔍 Baca Teks</button>
+                    <button id="noteSketchDlBtn" type="button" class="mini-btn" title="Unduh gambar tulisan">⬇️ PNG</button>
+                    <button id="noteSketchClearBtn" type="button" class="mini-btn danger" title="Bersihkan kanvas">🗑️ Bersihkan</button>
+                  </div>
+                </div>
+                <div id="noteSketchWrap" class="sketch-canvas-wrap paper-lined">
+                  <canvas id="noteSketchCanvas"></canvas>
+                </div>
+                <div class="muted tiny">Mendukung tekanan ujung Apple Pencil / S-Pen. Coretan tersimpan otomatis pada catatan ini.</div>
+              </div>
 
               <div class="notes-footer-bar">
                 <div class="notes-stats-wrap">
@@ -1814,23 +1925,34 @@
             <div id="fcTabCreate" class="fc-tab-pane">
               <div class="two-col" style="margin-top: 14px;">
                 <div class="fc-box">
-                  <h4>✨ Buat Otomatis dari Materi / Notes</h4>
+                  <h4>✨ Buat Otomatis dari PDF / File / Notes</h4>
                   <div class="form-group">
-                    <label class="field-label" for="fcNoteSelect">Ambil langsung dari Catatan &amp; Notes (opsional)</label>
+                    <label class="field-label">Upload File Materi (PDF, TXT, MD, atau Foto Catatan)</label>
+                    <div class="inline-btns" style="flex-wrap: wrap;">
+                      <input id="fcFileInput" type="file" accept=".pdf,application/pdf,.txt,.md,.csv,image/*" hidden />
+                      <button id="fcUploadFileBtn" type="button" class="btn btn-secondary btn-sm">📄 Pilih PDF / File / Foto</button>
+                      <span id="fcFilePill" class="muted tiny">Belum ada file dipilih</span>
+                      <button id="fcClearFileBtn" type="button" class="mini-btn danger hidden" aria-label="Hapus file">✕</button>
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="fcNoteSelect">Atau ambil dari Catatan &amp; Notes</label>
                     <select id="fcNoteSelect" class="input">
                       <option value="">-- Pilih catatan tersimpan --</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label class="field-label" for="fcSourceArea">Atau tempel materi kuliah</label>
-                    <textarea id="fcSourceArea" rows="6" dir="auto" class="input" placeholder="Tempel definisi, rangkuman bab, atau poin catatan kuliah (minimal 2 kalimat)..."></textarea>
+                    <label class="field-label" for="fcSourceArea">Atau tempel materi kuliah langsung</label>
+                    <textarea id="fcSourceArea" rows="5" dir="auto" class="input" placeholder="Tempel definisi, rangkuman bab, atau poin catatan kuliah (jika tidak upload file)..."></textarea>
                   </div>
                   <div class="inline-btns" style="margin-top: 10px; justify-content: space-between; flex-wrap: wrap;">
                     <select id="fcCountSelect" class="input" style="width: auto;">
-                      <option value="4">4 kartu</option>
-                      <option value="6" selected>6 kartu</option>
-                      <option value="8">8 kartu</option>
-                      <option value="10">10 kartu</option>
+                      <option value="0" selected>🚀 Otomatis (Sebanyak Mungkin)</option>
+                      <option value="6">6 kartu</option>
+                      <option value="12">12 kartu</option>
+                      <option value="20">20 kartu</option>
+                      <option value="35">35 kartu</option>
+                      <option value="50">50 kartu</option>
                     </select>
                     <button id="fcGenerateBtn" type="button" class="btn btn-primary">✨ Buat Flashcard &amp; Kuis</button>
                   </div>
@@ -2099,6 +2221,461 @@
             <div id="olScholarBox" class="ol-block"></div>
           </div>
         </section>
+
+        <!-- 19. PDF SIGN, WATERMARK & PAGE NUMBERS -->
+        <section id="panel-pdf-sign" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>✍️ Tanda Tangan, Watermark &amp; Nomor Halaman PDF</h2>
+              <p class="muted">Bubuhkan tanda tangan pakai jari/Apple Pencil, beri watermark NIM/Nama, atau tambah nomor halaman otomatis tanpa perlu print.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="signPdfDropzone" class="dropzone" tabindex="0">
+              <input id="signPdfFileInput" type="file" accept="application/pdf,.pdf" hidden />
+              <div class="dropzone-icon">📄</div>
+              <div class="dropzone-title">Pilih atau seret file PDF yang ingin ditandatangani / diberi nomor</div>
+              <div id="signPdfLabel" class="dropzone-sub">Belum ada file PDF dipilih</div>
+            </div>
+
+            <div class="two-col" style="margin-top: 16px;">
+              <div class="fc-box">
+                <div class="section-head" style="margin-bottom: 8px;">
+                  <h4>✍️ Kanvas Tanda Tangan (Opsional)</h4>
+                  <button id="signCanvasClearBtn" type="button" class="mini-btn danger">Bersihkan</button>
+                </div>
+                <div class="sign-pad-wrap">
+                  <canvas id="signPadCanvas"></canvas>
+                </div>
+                <div class="inline-btns" style="margin-top: 8px; flex-wrap: wrap;">
+                  <span class="tiny muted">Tinta:</span>
+                  <button type="button" class="sketch-ink active" data-sig-ink="#0f172a" style="background:#0f172a;" title="Hitam"></button>
+                  <button type="button" class="sketch-ink" data-sig-ink="#1d4ed8" style="background:#1d4ed8;" title="Biru Tinta"></button>
+                  <input id="signUploadImgInput" type="file" accept="image/png,image/webp,image/jpeg" hidden />
+                  <button id="signUploadImgBtn" type="button" class="mini-btn" style="margin-left: auto;">🖼️ Upload PNG TTD</button>
+                </div>
+                <div class="two-col-tight" style="margin-top: 8px;">
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="signPagesSelect">Tempel di Halaman</label>
+                    <select id="signPagesSelect" class="input">
+                      <option value="last" selected>Halaman Terakhir</option>
+                      <option value="first">Halaman Pertama</option>
+                      <option value="all">Semua Halaman</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="signPosSelect">Posisi TTD</label>
+                    <select id="signPosSelect" class="input">
+                      <option value="bottom-right" selected>Kanan Bawah</option>
+                      <option value="bottom-left">Kiri Bawah</option>
+                      <option value="bottom-center">Tengah Bawah</option>
+                      <option value="top-right">Kanan Atas</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="fc-box">
+                <h4>💧 Watermark &amp; 🔢 Nomor Halaman</h4>
+                <div class="form-group">
+                  <label class="field-label" for="signWatermarkInput">Teks Watermark Diagonal (Opsional)</label>
+                  <input id="signWatermarkInput" type="text" class="input" placeholder="Contoh: NIM 20250123 — DRAFT TUGAS" />
+                </div>
+                <label class="rec-check" style="margin-left: 0; margin-top: 12px;">
+                  <input id="signPageNumCheck" type="checkbox" checked />
+                  <span><strong>Tambahkan Nomor Halaman Otomatis</strong></span>
+                </label>
+                <div class="two-col-tight" style="margin-top: 8px;">
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="signPageNumFmt">Format Nomor</label>
+                    <select id="signPageNumFmt" class="input">
+                      <option value="Halaman {n} dari {total}" selected>Halaman 1 dari N</option>
+                      <option value="{n} / {total}">1 / N</option>
+                      <option value="{n}">Angka saja (1, 2, 3)</option>
+                    </select>
+                  </div>
+                  <div class="form-group" style="margin-top: 0;">
+                    <label class="field-label" for="signPageNumPos">Posisi Nomor</label>
+                    <select id="signPageNumPos" class="input">
+                      <option value="bottom-center" selected>Tengah Bawah</option>
+                      <option value="bottom-right">Kanan Bawah</option>
+                      <option value="top-right">Kanan Atas</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button id="signPdfSubmitBtn" type="button" class="btn btn-primary" disabled>✍️ Terapkan &amp; Unduh PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 20. PDF PROTECT & UNLOCK -->
+        <section id="panel-pdf-security" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🔒 Kunci &amp; Buka Password PDF</h2>
+              <p class="muted">Enkripsi PDF pribadi (KTM, transkrip, KHS) dengan sandi atau buka kunci PDF yang sudah kamu ketahui password-nya.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>🔒 Kunci PDF dengan Password</h3>
+              <div id="lockPdfDropzone" class="dropzone compact" tabindex="0">
+                <input id="lockPdfFileInput" type="file" accept="application/pdf,.pdf" hidden />
+                <div class="dropzone-title">Pilih file PDF</div>
+                <div id="lockPdfLabel" class="dropzone-sub">Belum ada file dipilih</div>
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="lockPdfPassInput">Password Baru (min. 3 karakter)</label>
+                <input id="lockPdfPassInput" type="text" class="input api-key-masked" placeholder="Masukkan password pengaman..." autocomplete="off" data-lpignore="true" />
+              </div>
+              <div class="action-bar">
+                <button id="lockPdfBtn" type="button" class="btn btn-primary full" disabled>🔒 Enkripsi &amp; Unduh PDF</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>🔓 Buka Kunci PDF</h3>
+              <div id="unlockPdfDropzone" class="dropzone compact" tabindex="0">
+                <input id="unlockPdfFileInput" type="file" accept="application/pdf,.pdf" hidden />
+                <div class="dropzone-title">Pilih file PDF terkunci</div>
+                <div id="unlockPdfLabel" class="dropzone-sub">Belum ada file dipilih</div>
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="unlockPdfPassInput">Password PDF Saat Ini</label>
+                <input id="unlockPdfPassInput" type="text" class="input api-key-masked" placeholder="Masukkan password untuk membuka..." autocomplete="off" data-lpignore="true" />
+              </div>
+              <div class="action-bar">
+                <button id="unlockPdfBtn" type="button" class="btn btn-primary full" disabled>🔓 Buka Kunci &amp; Unduh PDF</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 21. ZIP PACKER & BATCH FILE RENAME -->
+        <section id="panel-zip-batch" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📦 Kemas .ZIP &amp; Ubah Nama File Massal</h2>
+              <p class="muted">Pilih banyak file tugas/foto, rapikan penamaan secara berurutan (misal <code>Lampiran_01</code>), lalu unduh dalam 1 arsip <code>.zip</code>.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="zipBatchDropzone" class="dropzone" tabindex="0">
+              <input id="zipBatchFileInput" type="file" multiple hidden />
+              <div class="dropzone-icon">📦</div>
+              <div class="dropzone-title">Klik atau seret banyak file apa saja (maks. 60 file, total 80 MB)</div>
+              <div id="zipBatchLabel" class="dropzone-sub">PDF, Word, PPT, Foto, Audio, dll.</div>
+            </div>
+
+            <div class="three-col" style="margin-top: 14px;">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="zipRenamePattern">Pola Nama Baru (opsional)</label>
+                <input id="zipRenamePattern" type="text" class="input" placeholder="Kosong = nama asli, misal: Lampiran_{num}" />
+              </div>
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="zipStartNum">Mulai Nomor dari</label>
+                <input id="zipStartNum" type="number" min="1" max="999" value="1" class="input" />
+              </div>
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="zipArchiveName">Nama File Arsip (.zip)</label>
+                <input id="zipArchiveName" type="text" class="input" value="tugas-kuliah.zip" />
+              </div>
+            </div>
+
+            <div id="zipBatchList" class="file-list compact-list hidden"></div>
+
+            <div class="action-bar">
+              <button id="zipBatchClearBtn" type="button" class="btn btn-ghost" disabled>Bersihkan</button>
+              <button id="zipBatchSubmitBtn" type="button" class="btn btn-primary" disabled>📦 Kemas &amp; Unduh .ZIP</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 22. DIAGRAM & MIND MAP GENERATOR (MERMAID -> PNG / SVG) -->
+        <section id="panel-diagram-maker" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🗺️ Pembuat Diagram, Flowchart &amp; Mind Map</h2>
+              <p class="muted">Masukkan poin materi atau alur kerja — ubah otomatis menjadi bagan visual siap unduh (PNG / SVG) untuk PowerPoint atau makalah.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label">Jenis Diagram</label>
+                <div id="diagTypeChips" class="notes-filter-chips">
+                  <button type="button" class="chip active" data-diag-type="flowchart">🔀 Flowchart (Alur)</button>
+                  <button type="button" class="chip" data-diag-type="mindmap">🧠 Mind Map</button>
+                  <button type="button" class="chip" data-diag-type="sequence">↔️ Sequence Diagram</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="field-label" for="diagPromptArea">Topik atau Daftar Poin</label>
+                <textarea id="diagPromptArea" rows="5" class="input" placeholder="Contoh:&#10;Mulai Penelitian&#10;Studi Literatur&#10;Pengumpulan Data&#10;Analisis Statistik&#10;Kesimpulan"></textarea>
+              </div>
+              <button id="diagGenerateBtn" type="button" class="btn btn-primary full" style="margin-top: 10px;">✨ Buat Diagram Otomatis</button>
+
+              <div class="form-group">
+                <label class="field-label" for="diagCodeArea">Kode Mermaid (bisa diedit manual &amp; langsung render)</label>
+                <textarea id="diagCodeArea" rows="6" class="input" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;" placeholder="flowchart TD&#10;  A[Mulai] --> B[Selesai]"></textarea>
+              </div>
+              <button id="diagRenderBtn" type="button" class="btn btn-secondary btn-sm" style="margin-top: 8px;">🔄 Render Ulang Kode</button>
+            </div>
+
+            <div class="card">
+              <div class="section-head" style="margin-bottom: 10px;">
+                <h3>Pratinjau Diagram</h3>
+                <div class="inline-btns">
+                  <button id="diagDlSvgBtn" type="button" class="mini-btn" disabled>⬇️ SVG</button>
+                  <button id="diagDlPngBtn" type="button" class="mini-btn" disabled>⬇️ PNG</button>
+                </div>
+              </div>
+              <div id="diagPreviewBox" class="diag-preview-box">
+                <div class="muted small">Diagram visual akan tampil di sini setelah dibuat.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 23. TEXT DIFF CHECKER -->
+        <section id="panel-diff-checker" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🔍 Pembanding 2 Teks (Diff Checker)</h2>
+              <p class="muted">Bandingkan draf lama dengan hasil revisi untuk melihat kata yang ditambah (hijau) atau dihapus (merah) secara instan.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="two-col">
+              <div>
+                <label class="field-label" for="diffLeftArea">Teks Asli / Draf Lama</label>
+                <textarea id="diffLeftArea" rows="8" dir="auto" class="input text-area-lg" placeholder="Tempel teks versi pertama di sini..."></textarea>
+              </div>
+              <div>
+                <label class="field-label" for="diffRightArea">Teks Baru / Hasil Revisi</label>
+                <textarea id="diffRightArea" rows="8" dir="auto" class="input text-area-lg" placeholder="Tempel teks versi revisi di sini..."></textarea>
+              </div>
+            </div>
+
+            <div class="action-bar" style="justify-content: space-between; flex-wrap: wrap;">
+              <div id="diffStatsBar" class="inline-btns" style="flex-wrap: wrap;">
+                <span class="badge badge-muted">Siap membandingkan</span>
+              </div>
+              <div class="inline-btns">
+                <button id="diffSwapBtn" type="button" class="btn btn-secondary btn-sm">⇄ Tukar</button>
+                <button id="diffRunBtn" type="button" class="btn btn-primary btn-sm">🔍 Bandingkan Teks</button>
+              </div>
+            </div>
+
+            <div id="diffOutputBox" class="diff-output-box hidden" dir="auto"></div>
+          </div>
+        </section>
+
+        <!-- 24. QUICK STATS, UNIT CONVERTER & HIJRI CALENDAR -->
+        <section id="panel-stat-converter" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🧮 Statistik Cepat, Konverter Satuan &amp; Kalender Hijriah</h2>
+              <p class="muted">Olah data angka awal tugas/skripsi, konversi satuan &amp; ukuran file, serta cek tanggal Masehi ↔ Hijriah secara offline.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="segmented fc-mode-seg" role="tablist" aria-label="Sub-alat Statistik & Konverter">
+              <button type="button" class="seg-btn active" data-sc-tab="stats">📊 Statistik</button>
+              <button type="button" class="seg-btn" data-sc-tab="units">📏 Satuan</button>
+              <button type="button" class="seg-btn" data-sc-tab="hijri">🌙 Hijriah</button>
+            </div>
+
+            <!-- Subtab 1: Descriptive Statistics -->
+            <div id="scTabStats" style="margin-top: 14px;">
+              <label class="field-label" for="statDataInput">Tempel Daftar Angka (pisahkan dengan koma, spasi, atau baris baru dari Excel)</label>
+              <textarea id="statDataInput" rows="4" class="input" placeholder="Contoh: 78, 82, 85, 90, 85, 76, 92, 88"></textarea>
+              <div id="statResultGrid" class="sync-summary-grid" style="margin-top: 14px;"></div>
+              <div class="action-bar">
+                <button id="statCopyBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin Ringkasan Statistik</button>
+              </div>
+            </div>
+
+            <!-- Subtab 2: Unit Converter -->
+            <div id="scTabUnits" class="hidden" style="margin-top: 14px;">
+              <div class="form-group" style="margin-top: 0;">
+                <label class="field-label" for="unitCatSelect">Kategori Satuan</label>
+                <select id="unitCatSelect" class="input">
+                  <option value="data">💾 Ukuran Data (B, KB, MB, GB, TB)</option>
+                  <option value="length">📏 Panjang (mm, cm, m, km, inci, kaki)</option>
+                  <option value="weight">⚖️ Berat (mg, g, kg, ton, lb)</option>
+                  <option value="temp">🌡️ Suhu (°C, °F, K)</option>
+                  <option value="time">⏱️ Waktu (detik, menit, jam, hari)</option>
+                </select>
+              </div>
+              <div class="three-col" style="margin-top: 10px;">
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="unitValInput">Nilai</label>
+                  <input id="unitValInput" type="number" step="any" value="1" class="input" />
+                </div>
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="unitFromSelect">Dari</label>
+                  <select id="unitFromSelect" class="input"></select>
+                </div>
+                <div class="form-group" style="margin-top: 0;">
+                  <label class="field-label" for="unitToSelect">Ke</label>
+                  <select id="unitToSelect" class="input"></select>
+                </div>
+              </div>
+              <div id="unitResultBanner" class="result-banner" style="margin-top: 14px;">—</div>
+            </div>
+
+            <!-- Subtab 3: Masehi <-> Hijriah -->
+            <div id="scTabHijri" class="hidden" style="margin-top: 14px;">
+              <div class="two-col">
+                <div class="fc-box">
+                  <h4>📅 Masehi → Hijriah</h4>
+                  <div class="form-group">
+                    <label class="field-label" for="hijriGregInput">Pilih Tanggal Masehi</label>
+                    <input id="hijriGregInput" type="date" class="input" />
+                  </div>
+                  <div id="hijriResultBox" class="result-banner" style="margin-top: 12px;">—</div>
+                </div>
+                <div class="fc-box">
+                  <h4>🌙 Hijriah → Masehi</h4>
+                  <div class="three-col" style="margin-top: 8px;">
+                    <div class="form-group" style="margin-top: 0;">
+                      <label class="field-label" for="hijriDayIn">Tanggal</label>
+                      <input id="hijriDayIn" type="number" min="1" max="30" value="1" class="input" />
+                    </div>
+                    <div class="form-group" style="margin-top: 0;">
+                      <label class="field-label" for="hijriMonthIn">Bulan</label>
+                      <select id="hijriMonthIn" class="input">
+                        <option value="1">1. Muharram</option>
+                        <option value="2">2. Safar</option>
+                        <option value="3">3. Rabiul Awal</option>
+                        <option value="4">4. Rabiul Akhir</option>
+                        <option value="5">5. Jumadil Awal</option>
+                        <option value="6">6. Jumadil Akhir</option>
+                        <option value="7">7. Rajab</option>
+                        <option value="8">8. Syaban</option>
+                        <option value="9" selected>9. Ramadan</option>
+                        <option value="10">10. Syawal</option>
+                        <option value="11">11. Zulkaidah</option>
+                        <option value="12">12. Zulhijah</option>
+                      </select>
+                    </div>
+                    <div class="form-group" style="margin-top: 0;">
+                      <label class="field-label" for="hijriYearIn">Tahun H</label>
+                      <input id="hijriYearIn" type="number" min="1300" max="1600" value="1448" class="input" />
+                    </div>
+                  </div>
+                  <div id="hijriToGregBox" class="result-banner" style="margin-top: 12px;">—</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 25. EXAM / THESIS / DEADLINE COUNTDOWN -->
+        <section id="panel-countdown" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>⏳ Countdown Ujian, Sidang &amp; Deadline</h2>
+              <p class="muted">Pantau hitung mundur real-time menuju UTS, UAS, KRS, atau Sidang Skripsi beserta progres persiapanmu.</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>➕ Tambah Target / Ujian</h3>
+              <form id="cdForm">
+                <div class="form-group">
+                  <label class="field-label" for="cdTitleInput">Nama Agenda</label>
+                  <input id="cdTitleInput" type="text" class="input" placeholder="Contoh: Sidang Proposal Skripsi" required />
+                </div>
+                <div class="two-col-tight">
+                  <div class="form-group">
+                    <label class="field-label" for="cdDateInput">Tanggal</label>
+                    <input id="cdDateInput" type="date" class="input" required />
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="cdTimeInput">Jam</label>
+                    <input id="cdTimeInput" type="time" class="input" value="09:00" />
+                  </div>
+                </div>
+                <div class="two-col-tight">
+                  <div class="form-group">
+                    <label class="field-label" for="cdTagSelect">Kategori</label>
+                    <select id="cdTagSelect" class="input">
+                      <option value="UTS">📘 UTS</option>
+                      <option value="UAS">📕 UAS</option>
+                      <option value="Sidang">🎓 Sidang / Sempro</option>
+                      <option value="Tugas">📝 Deadline Tugas</option>
+                      <option value="KRS">📋 KRS / Beasiswa</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="cdProgressInput">Kesiapan: <span id="cdProgressVal">20</span>%</label>
+                    <input id="cdProgressInput" type="range" min="0" max="100" step="5" value="20" class="range" />
+                  </div>
+                </div>
+                <div class="action-bar">
+                  <button type="submit" class="btn btn-primary full">+ Tambah Countdown</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="section-head" style="margin-bottom: 10px;">
+                <h3>⏰ Daftar Hitung Mundur</h3>
+                <span id="cdCountBadge" class="badge badge-muted">0</span>
+              </div>
+              <div id="cdList" class="sched-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 26. CLEAN TABLE MAKER (CSV / EXCEL -> MARKDOWN / HTML / PNG) -->
+        <section id="panel-table-maker" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📊 Pembuat Tabel Rapih (Excel / CSV → Markdown / PNG)</h2>
+              <p class="muted">Tempel sel langsung dari Excel/Google Sheets atau CSV — rapikan jadi tabel Markdown, HTML, atau gambar PNG tajam untuk laporan.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head" style="margin-bottom: 6px;">
+              <label class="field-label" for="tblRawInput" style="margin-bottom: 0;">Data Mentah (Copy-Paste Excel / CSV)</label>
+              <div class="inline-btns">
+                <input id="tblCsvFileInput" type="file" accept=".csv,.tsv,.txt,text/csv" hidden />
+                <button id="tblUploadCsvBtn" type="button" class="mini-btn">📂 Upload .CSV</button>
+                <button id="tblSampleBtn" type="button" class="mini-btn">✨ Contoh Data</button>
+              </div>
+            </div>
+            <textarea id="tblRawInput" rows="6" class="input" placeholder="Mata Kuliah,SKS,Nilai&#10;Algoritma,3,A&#10;Basis Data,3,A-&#10;Jaringan Komputer,2,B+"></textarea>
+
+            <div class="section-head" style="margin: 14px 0 8px;">
+              <span class="small"><strong>Pratinjau Tabel</strong></span>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="tblCopyMdBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin Markdown</button>
+                <button id="tblCopyHtmlBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin HTML</button>
+                <button id="tblDlPngBtn" type="button" class="btn btn-secondary btn-sm">🖼️ Unduh PNG</button>
+                <button id="tblToNotesBtn" type="button" class="btn btn-primary btn-sm">🗒️ Kirim ke Notes</button>
+              </div>
+            </div>
+
+            <div id="tblPreviewWrap" class="tbl-preview-wrap">
+              <div class="muted small">Tempel data di atas untuk melihat pratinjau tabel otomatis.</div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -2241,8 +2818,9 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=4.0.1"></script>
-  <script src="/static/app.js?v=4.0.1"></script>
-  <script src="/static/study_tools.js?v=4.0.1"></script>
+  <script src="/static/preview.js?v=5.0.0"></script>
+  <script src="/static/app.js?v=5.0.0"></script>
+  <script src="/static/study_tools.js?v=5.0.0"></script>
+  <script src="/static/extra_tools.js?v=5.0.0"></script>
 </body>
 </html>

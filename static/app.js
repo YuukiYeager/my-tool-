@@ -25,6 +25,14 @@ const TOOL_TITLES = {
   translator: "Penerjemah Akademik",
   "outline-maker": "Kerangka Makalah & PPT",
   "writing-studio": "Ringkas, Parafrase & Cek AI",
+  "pdf-sign": "TTD, Watermark & Nomor PDF",
+  "pdf-security": "Kunci & Buka Password PDF",
+  "zip-batch": "Kemas .ZIP & Rename Massal",
+  "diagram-maker": "Diagram & Mind Map",
+  "diff-checker": "Bandingkan 2 Teks (Diff)",
+  "stat-converter": "Statistik, Satuan & Hijriah",
+  countdown: "Countdown Ujian & Deadline",
+  "table-maker": "Pembuat Tabel Rapih",
 };
 
 const WRITING_TAB_META = {
@@ -136,7 +144,10 @@ function bindDirectionToggle(btnSelector, textareaEl) {
 }
 
 function filenameFromDisposition(header, fallback) {
-  if (!header) return fallback;
+  if (header && typeof header === "object" && typeof header.headers?.get === "function") {
+    header = header.headers.get("Content-Disposition");
+  }
+  if (!header || typeof header !== "string") return fallback;
   const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i);
   if (utf8Match) {
     try {
@@ -1178,12 +1189,16 @@ const ZONE_PREVIEW_OPTS = {
   imgConvDropzone: { tray: false },
   ocrDropzone: { tray: false },
   orgPdfDropzone: { tray: false },
+  zipBatchDropzone: { tray: false },
   // Single-file tools: tray shows only the file that will actually be used
   compressDropzone: { single: true },
   splitDropzone: { single: true },
   pdfExtractDropzone: { single: true },
   audioCompDropzone: { single: true },
   audioUploadDropzone: { single: true },
+  signPdfDropzone: { single: true },
+  lockPdfDropzone: { single: true },
+  unlockPdfDropzone: { single: true },
 };
 
 function bindDropzone(zoneEl, inputEl, onFiles, opts = {}) {
@@ -4433,6 +4448,7 @@ function initNotesTool() {
     $$("#noteColorDots .note-dot").forEach((d) => d.classList.toggle("active", d.dataset.noteColor === (note.color || "none")));
     updateStats();
     if (editorMode === "preview") renderMarkdownPreview(bodyEl.value);
+    if (editorMode === "draw") requestAnimationFrame(() => loadNoteSketch());
     syncAllClearButtons($("#panel-notes"));
   }
 
@@ -4512,14 +4528,258 @@ function initNotesTool() {
     setMode("edit");
   }
 
+  const sketchStage = $("#noteSketchStage");
+  const sketchWrap = $("#noteSketchWrap");
+  const sketchCanvas = $("#noteSketchCanvas");
+  const sketchCtx = sketchCanvas?.getContext("2d", { desynchronized: true });
+  let sketchTool = "pen";
+  let sketchInk = "#0f172a";
+  let sketchDrawing = false;
+  let sketchLast = null;
+  let sketchUndo = [];
+  let sketchRedo = [];
+
+  function initSketchCanvasSize() {
+    if (!sketchCanvas || !sketchWrap || !sketchCtx) return;
+    const rect = sketchWrap.getBoundingClientRect();
+    const cssW = Math.max(280, Math.round(rect.width || 640));
+    const cssH = 420;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (sketchCanvas.width === Math.round(cssW * dpr) && sketchCanvas.height === Math.round(cssH * dpr)) return;
+    const prev = sketchCanvas.width > 0 ? sketchCanvas.toDataURL("image/png") : null;
+    sketchCanvas.width = Math.round(cssW * dpr);
+    sketchCanvas.height = Math.round(cssH * dpr);
+    sketchCanvas.style.width = `${cssW}px`;
+    sketchCanvas.style.height = `${cssH}px`;
+    sketchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sketchCtx.lineCap = "round";
+    sketchCtx.lineJoin = "round";
+    if (prev && prev.length > 100) drawDataUrlOnSketch(prev);
+  }
+
+  function drawDataUrlOnSketch(dataUrl) {
+    if (!sketchCanvas || !sketchCtx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    sketchCtx.save();
+    sketchCtx.setTransform(1, 0, 0, 1, 0, 0);
+    sketchCtx.clearRect(0, 0, sketchCanvas.width, sketchCanvas.height);
+    sketchCtx.restore();
+    if (!dataUrl) return;
+    const img = new Image();
+    img.onload = () => {
+      sketchCtx.save();
+      sketchCtx.setTransform(1, 0, 0, 1, 0, 0);
+      sketchCtx.drawImage(img, 0, 0, sketchCanvas.width, sketchCanvas.height);
+      sketchCtx.restore();
+    };
+    img.src = dataUrl;
+  }
+
+  function loadNoteSketch() {
+    if (!sketchCanvas || !sketchCtx) return;
+    initSketchCanvasSize();
+    sketchUndo = [];
+    sketchRedo = [];
+    const note = getActiveNote();
+    drawDataUrlOnSketch(note?.sketchDataUrl || "");
+  }
+
+  function saveNoteSketch() {
+    const note = getActiveNote();
+    if (!note || !sketchCanvas) return;
+    note.sketchDataUrl = sketchCanvas.toDataURL("image/png");
+    note.updatedAt = Date.now();
+    saveEl.textContent = "⏳ Menyimpan...";
+    saveEl.className = "badge badge-muted";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      persistNotes();
+      renderNotesList();
+      saveEl.textContent = "✓ Tersimpan";
+      saveEl.className = "badge badge-success";
+    }, 220);
+  }
+
+  function pushSketchHistory() {
+    if (!sketchCanvas) return;
+    sketchUndo.push(sketchCanvas.toDataURL("image/png"));
+    if (sketchUndo.length > 25) sketchUndo.shift();
+    sketchRedo = [];
+  }
+
+  if (sketchCanvas && sketchCtx) {
+    const getPt = (e) => {
+      const r = sketchCanvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top, p: e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.55 };
+    };
+
+    sketchCanvas.addEventListener("pointerdown", (e) => {
+      if ($("#notePalmRejectCheck")?.checked && e.pointerType === "touch") return;
+      if (!getActiveNote()) return;
+      e.preventDefault();
+      initSketchCanvasSize();
+      pushSketchHistory();
+      sketchDrawing = true;
+      sketchCanvas.setPointerCapture(e.pointerId);
+      sketchLast = getPt(e);
+    });
+
+    sketchCanvas.addEventListener("pointermove", (e) => {
+      if (!sketchDrawing || !sketchLast) return;
+      if ($("#notePalmRejectCheck")?.checked && e.pointerType === "touch") return;
+      e.preventDefault();
+      const pt = getPt(e);
+      const baseSize = Number($("#notePenSize")?.value || 3);
+      const width =
+        sketchTool === "eraser"
+          ? baseSize * 5
+          : sketchTool === "highlighter"
+          ? baseSize * 4.5
+          : Math.max(1, baseSize * (0.55 + pt.p * 1.15));
+
+      sketchCtx.save();
+      if (sketchTool === "eraser") {
+        sketchCtx.globalCompositeOperation = "destination-out";
+        sketchCtx.strokeStyle = "rgba(0,0,0,1)";
+      } else if (sketchTool === "highlighter") {
+        sketchCtx.globalCompositeOperation = "multiply";
+        sketchCtx.globalAlpha = 0.28;
+        sketchCtx.strokeStyle = sketchInk;
+      } else {
+        sketchCtx.globalCompositeOperation = "source-over";
+        sketchCtx.globalAlpha = 1;
+        sketchCtx.strokeStyle = sketchInk;
+      }
+      sketchCtx.lineWidth = width;
+      sketchCtx.beginPath();
+      sketchCtx.moveTo(sketchLast.x, sketchLast.y);
+      sketchCtx.lineTo(pt.x, pt.y);
+      sketchCtx.stroke();
+      sketchCtx.restore();
+      sketchLast = pt;
+    });
+
+    const endStroke = () => {
+      if (!sketchDrawing) return;
+      sketchDrawing = false;
+      sketchLast = null;
+      saveNoteSketch();
+    };
+    sketchCanvas.addEventListener("pointerup", endStroke);
+    sketchCanvas.addEventListener("pointercancel", endStroke);
+
+    $$("[data-sketch-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sketchTool = btn.dataset.sketchTool;
+        $$("[data-sketch-tool]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    $$("#sketchColorDots .sketch-ink").forEach((dot) => {
+      dot.addEventListener("click", () => {
+        sketchInk = dot.dataset.ink;
+        if (sketchTool === "eraser") {
+          sketchTool = "pen";
+          $$("[data-sketch-tool]").forEach((b) => b.classList.toggle("active", b.dataset.sketchTool === "pen"));
+        }
+        $$("#sketchColorDots .sketch-ink").forEach((d) => d.classList.toggle("active", d === dot));
+      });
+    });
+
+    $("#notePaperSelect")?.addEventListener("change", (e) => {
+      sketchWrap.className = `sketch-canvas-wrap paper-${e.target.value}`;
+    });
+
+    $("#noteSketchUndoBtn")?.addEventListener("click", () => {
+      if (!sketchUndo.length) return;
+      sketchRedo.push(sketchCanvas.toDataURL("image/png"));
+      const prev = sketchUndo.pop();
+      drawDataUrlOnSketch(prev);
+      saveNoteSketch();
+    });
+
+    $("#noteSketchRedoBtn")?.addEventListener("click", () => {
+      if (!sketchRedo.length) return;
+      sketchUndo.push(sketchCanvas.toDataURL("image/png"));
+      const next = sketchRedo.pop();
+      drawDataUrlOnSketch(next);
+      saveNoteSketch();
+    });
+
+    $("#noteSketchClearBtn")?.addEventListener("click", () => {
+      pushSketchHistory();
+      drawDataUrlOnSketch("");
+      const note = getActiveNote();
+      if (note) {
+        note.sketchDataUrl = "";
+        persistNotes();
+      }
+      showToast("Kanvas pena dibersihkan.", "info");
+    });
+
+    $("#noteSketchDlBtn")?.addEventListener("click", () => {
+      const exportC = document.createElement("canvas");
+      exportC.width = sketchCanvas.width;
+      exportC.height = sketchCanvas.height;
+      const ectx = exportC.getContext("2d");
+      ectx.fillStyle = "#ffffff";
+      ectx.fillRect(0, 0, exportC.width, exportC.height);
+      ectx.drawImage(sketchCanvas, 0, 0);
+      exportC.toBlob((blob) => {
+        if (blob) triggerDownload(blob, safeFilename("png"));
+      }, "image/png");
+    });
+
+    $("#noteSketchOcrBtn")?.addEventListener("click", async () => {
+      const exportC = document.createElement("canvas");
+      exportC.width = sketchCanvas.width;
+      exportC.height = sketchCanvas.height;
+      const ectx = exportC.getContext("2d");
+      ectx.fillStyle = "#ffffff";
+      ectx.fillRect(0, 0, exportC.width, exportC.height);
+      ectx.drawImage(sketchCanvas, 0, 0);
+      const blob = await new Promise((res) => exportC.toBlob(res, "image/png"));
+      if (!blob) return;
+      const btn = $("#noteSketchOcrBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Membaca...";
+      try {
+        const gCfg = getGeminiPayload();
+        const fd = new FormData();
+        fd.append("file", new File([blob], "tulisan-tangan.png", { type: "image/png" }));
+        fd.append("language", "auto");
+        fd.append("gemini_tier", gCfg.gemini_tier);
+        if (gCfg.gemini_api_key) fd.append("gemini_api_key", gCfg.gemini_api_key);
+        const res = await fetch("/api/ocr/gemini", { method: "POST", body: fd });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        const recognized = (data.text || "").trim();
+        if (!recognized) throw new Error("Tidak ada teks terbaca dari coretan.");
+        bodyEl.value = (bodyEl.value ? `${bodyEl.value}\n\n` : "") + recognized;
+        bodyEl.dispatchEvent(new Event("input", { bubbles: true }));
+        setMode("edit");
+        showToast("Tulisan tangan berhasil diubah jadi teks di catatan!", "success");
+      } catch (err) {
+        showToast(err.message || "Aktifkan Gemini AI untuk membaca tulisan tangan otomatis.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 Baca Teks";
+      }
+    });
+  }
+
   function setMode(mode) {
     editorMode = mode;
     $$("[data-note-mode]").forEach((b) => b.classList.toggle("active", b.dataset.noteMode === mode));
+    const isEdit = mode === "edit";
     const isPreview = mode === "preview";
-    bodyEl.classList.toggle("hidden", isPreview);
-    fmtBar.classList.toggle("hidden", isPreview);
+    const isDraw = mode === "draw";
+    bodyEl.classList.toggle("hidden", !isEdit);
+    fmtBar.classList.toggle("hidden", !isEdit);
     previewEl.classList.toggle("hidden", !isPreview);
+    sketchStage?.classList.toggle("hidden", !isDraw);
     if (isPreview) renderMarkdownPreview(bodyEl.value);
+    if (isDraw) requestAnimationFrame(() => loadNoteSketch());
     syncAllClearButtons($("#panel-notes"));
   }
 

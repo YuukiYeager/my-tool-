@@ -38,6 +38,7 @@ from app.services.media_service import (
     inspect_media,
 )
 from app.services.pdf_service import (
+    annotate_pdf,
     clean_arabic_text,
     compress_pdf,
     extract_pdf_images_preview,
@@ -46,12 +47,15 @@ from app.services.pdf_service import (
     images_to_pdf,
     merge_pdfs,
     organize_pdf,
+    protect_pdf,
     split_pdf,
+    unlock_pdf,
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
 from app.services.slang_bank import detect_language_info
 from app.services.study_service import (
     generate_academic_outline,
+    generate_diagram_code,
     generate_flashcards,
     translate_academic_text,
 )
@@ -285,6 +289,138 @@ async def api_pdf_organize(
         headers={
             "Content-Disposition": _content_disposition(f"{stem}-edited.pdf"),
             "X-Page-Count": str(page_count),
+        },
+    )
+
+
+@app.post("/api/pdf/annotate")
+async def api_pdf_annotate(
+    file: UploadFile = File(...),
+    signature: UploadFile | None = File(None),
+    sig_pages: str = Form("last"),
+    sig_pos: str = Form("bottom-right"),
+    sig_width: float = Form(150.0),
+    watermark_text: str = Form(""),
+    add_page_numbers: bool = Form(False),
+    page_num_format: str = Form("Halaman {n} dari {total}"),
+    page_num_pos: str = Form("bottom-center"),
+) -> Response:
+    pdf_bytes = await file.read()
+    sig_bytes = await signature.read() if signature else None
+    try:
+        result, page_count = await run_in_threadpool(
+            annotate_pdf,
+            pdf_bytes,
+            sig_bytes if sig_bytes else None,
+            sig_pages,
+            sig_pos,
+            sig_width,
+            watermark_text,
+            add_page_numbers,
+            page_num_format,
+            page_num_pos,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-signed.pdf"),
+            "X-Page-Count": str(page_count),
+        },
+    )
+
+
+@app.post("/api/pdf/protect")
+async def api_pdf_protect(
+    file: UploadFile = File(...),
+    password: str = Form(...),
+) -> Response:
+    pdf_bytes = await file.read()
+    try:
+        result = await run_in_threadpool(protect_pdf, pdf_bytes, password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={"Content-Disposition": _content_disposition(f"{stem}-locked.pdf")},
+    )
+
+
+@app.post("/api/pdf/unlock")
+async def api_pdf_unlock(
+    file: UploadFile = File(...),
+    password: str = Form(...),
+) -> Response:
+    pdf_bytes = await file.read()
+    try:
+        result = await run_in_threadpool(unlock_pdf, pdf_bytes, password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={"Content-Disposition": _content_disposition(f"{stem}-unlocked.pdf")},
+    )
+
+
+@app.post("/api/files/zip-batch")
+async def api_files_zip_batch(
+    files: list[UploadFile] = File(...),
+    names_json: str = Form("[]"),
+    zip_name: str = Form("arsip-mytoolz.zip"),
+) -> Response:
+    if not files:
+        raise HTTPException(status_code=400, detail="Pilih minimal 1 file.")
+    if len(files) > 60:
+        raise HTTPException(status_code=400, detail="Maksimal 60 file per arsip ZIP.")
+
+    try:
+        custom_names = json.loads(names_json)
+        if not isinstance(custom_names, list):
+            custom_names = []
+    except json.JSONDecodeError:
+        custom_names = []
+
+    buf = io.BytesIO()
+    used: set[str] = set()
+    total_in = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, f in enumerate(files):
+            data = await f.read()
+            total_in += len(data)
+            if total_in > 80 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="Total ukuran file maksimal 80 MB.")
+            raw_name = str(custom_names[idx]).strip() if idx < len(custom_names) and str(custom_names[idx]).strip() else (f.filename or f"file-{idx + 1}")
+            # Prevent path traversal inside ZIP
+            clean_name = Path(raw_name).name or f"file-{idx + 1}"
+            stem = Path(clean_name).stem or f"file-{idx + 1}"
+            ext = Path(clean_name).suffix
+            final_name = clean_name
+            counter = 2
+            while final_name.lower() in used:
+                final_name = f"{stem}-{counter}{ext}"
+                counter += 1
+            used.add(final_name.lower())
+            zf.writestr(final_name, data)
+
+    safe_zip = Path(zip_name.strip() or "arsip-mytoolz.zip").name
+    if not safe_zip.lower().endswith(".zip"):
+        safe_zip += ".zip"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": _content_disposition(safe_zip),
+            "X-File-Count": str(len(files)),
         },
     )
 
@@ -765,7 +901,15 @@ def api_writing_paraphrase(req: ParaphraseRequest) -> dict:
 
 class FlashcardRequest(BaseModel):
     text: str = Field(..., min_length=20)
-    count: int = Field(default=6, ge=2, le=15)
+    count: int = Field(default=0, ge=0, le=80)
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None)
+    gemini_tier: str = Field(default="fast")
+
+
+class DiagramRequest(BaseModel):
+    text: str = Field(..., min_length=4)
+    diagram_type: str = Field(default="flowchart")
     use_gemini: bool = Field(default=False)
     gemini_api_key: str | None = Field(default=None)
     gemini_tier: str = Field(default="fast")
@@ -795,6 +939,79 @@ def api_study_flashcards(req: FlashcardRequest) -> dict:
         return generate_flashcards(
             text=req.text,
             count=req.count,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/study/flashcards-from-file")
+async def api_study_flashcards_from_file(
+    file: UploadFile = File(...),
+    count: int = Form(0),
+    use_gemini: bool = Form(True),
+    gemini_api_key: str | None = Form(None),
+    gemini_tier: str = Form("fast"),
+) -> dict:
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="File kosong.")
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ukuran file maksimal 25 MB.")
+
+    fname = (file.filename or "materi").strip()
+    ext = Path(fname).suffix.lower()
+    mime = (file.content_type or "").lower()
+    extracted = ""
+    source_kind = "text"
+
+    try:
+        if ext == ".pdf" or mime == "application/pdf":
+            source_kind = "pdf"
+            pdf_res = await run_in_threadpool(extract_pdf_text, raw)
+            extracted = (pdf_res.get("text") or "").strip()
+            if len(extracted) < 20:
+                raise ValueError(
+                    "PDF ini tidak memiliki teks yang bisa dipilih (kemungkinan hasil scan gambar). "
+                    "Buka menu OCR (Ambil Teks dari Gambar/PDF) dulu, lalu kirim hasilnya ke Flashcard!"
+                )
+        elif mime.startswith("image/") or ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}:
+            source_kind = "image"
+            if not use_gemini and not has_server_gemini_key() and not (gemini_api_key and len(gemini_api_key.strip()) >= 16):
+                raise ValueError("Membaca gambar langsung di Flashcard membutuhkan Gemini AI aktif (atau gunakan menu OCR).")
+            extracted, _ocr_model = await run_in_threadpool(
+                gemini_ocr_image, raw, mime or "image/png", "auto", gemini_api_key, gemini_tier
+            )
+        else:
+            extracted = raw.decode("utf-8", errors="ignore").strip()
+
+        if len(extracted) < 20:
+            raise ValueError("Isi teks yang terbaca dari file terlalu pendek (minimal 20 karakter).")
+
+        result = await run_in_threadpool(
+            generate_flashcards,
+            extracted,
+            count,
+            use_gemini,
+            gemini_api_key,
+            gemini_tier,
+        )
+        result["source_file"] = fname
+        result["source_kind"] = source_kind
+        result["extracted_chars"] = len(extracted)
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/study/diagram")
+def api_study_diagram(req: DiagramRequest) -> dict:
+    try:
+        return generate_diagram_code(
+            text=req.text,
+            diagram_type=req.diagram_type,
             use_gemini=req.use_gemini,
             gemini_api_key=req.gemini_api_key,
             gemini_tier=req.gemini_tier,
