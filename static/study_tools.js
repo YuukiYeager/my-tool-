@@ -146,15 +146,18 @@
       { key: "mytool_tasks", label: "✅ Tugas Pomodoro", isArray: true },
       { key: "mytool_lecture_notes", label: "🎙️ Catatan Rekaman", isArray: true },
       { key: "mytool_countdowns_v1", label: "⏳ Countdown Ujian", isArray: true },
-      { key: "mytool_fav_tools_v1", label: "⭐ Alat Favorit", isArray: true },
+      { key: "mytool_attendance_v1", label: "✅ Absensi Kuliah", isArray: true },
+      { key: "mytool_budget_v1", label: "💸 Catatan Budget", isArray: false },
+      { key: "mytool_fav_tools_v1", label: "⭐ Hub Favorit", isArray: true },
     ];
 
     function renderSummary() {
       summaryEl.innerHTML = DATA_KEYS.map((item) => {
         let count = 0;
         try {
-          const parsed = JSON.parse(localStorage.getItem(item.key) || "[]");
+          const parsed = JSON.parse(localStorage.getItem(item.key) || (item.isArray ? "[]" : "{}"));
           if (Array.isArray(parsed)) count = parsed.length;
+          else if (parsed && Array.isArray(parsed.txs)) count = parsed.txs.length;
         } catch {
           count = 0;
         }
@@ -1422,13 +1425,23 @@
   document.addEventListener("DOMContentLoaded", () => {
     initFavoriteTools();
     initAllInOneSync();
-    initPdfOrganize();
-    initDocScanner();
-    initFlashcardsTool();
-    initClassSchedule();
-    initAcademicTranslator();
-    initOutlineMaker();
-    enhanceClearableInputs(document);
-    syncAllClearButtons(document);
+
+    // Lazy cross-tool proxies so "Kirim ke Flashcard / Terjemahkan" works before tab is visited
+    window.sendToFlashcards = function sendToFlashcardsProxy(...args) {
+      window.ensureToolInitialized?.("flashcards");
+      if (window.sendToFlashcards !== sendToFlashcardsProxy) return window.sendToFlashcards(...args);
+    };
+    window.sendToTranslator = function sendToTranslatorProxy(...args) {
+      window.ensureToolInitialized?.("translator");
+      if (window.sendToTranslator !== sendToTranslatorProxy) return window.sendToTranslator(...args);
+    };
+
+    const reg = window.registerToolInit || ((_id, fn) => fn());
+    reg("pdf-organize", initPdfOrganize);
+    reg("doc-scanner", initDocScanner);
+    reg("flashcards", initFlashcardsTool);
+    reg("schedule", initClassSchedule);
+    reg("translator", initAcademicTranslator);
+    reg("outline-maker", initOutlineMaker);
   });
 })();

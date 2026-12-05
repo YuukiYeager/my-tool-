@@ -736,3 +736,101 @@ def unlock_pdf(pdf_bytes: bytes, password: str) -> bytes:
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def annotate_pdf_pages(
+    pdf_bytes: bytes,
+    page_overlays: dict[int, bytes],
+) -> tuple[bytes, int]:
+    """Composite full-page transparent PNG annotations (Apple Pencil/highlighter) over original PDF pages."""
+    if not page_overlays:
+        raise ValueError("Belum ada coretan atau stabilo pada halaman PDF mana pun.")
+
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password. Buka kunci dulu di tab Kunci & Buka PDF.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    total = len(reader.pages)
+    if total == 0:
+        raise ValueError("PDF tidak memiliki halaman.")
+
+    writer = PdfWriter()
+    annotated_count = 0
+
+    for p_idx, page in enumerate(reader.pages, start=1):
+        added = writer.add_page(page)
+        png_bytes = page_overlays.get(p_idx)
+        if not png_bytes:
+            continue
+
+        try:
+            with Image.open(io.BytesIO(png_bytes)) as opened:
+                rgba = opened.convert("RGBA").copy()
+        except Exception as exc:
+            raise ValueError(f"Overlay coretan halaman {p_idx} tidak valid: {exc}") from exc
+
+        # Downscale huge overlays mildly to keep resulting PDF fast & compact
+        max_dim = 1800
+        if rgba.width > max_dim or rgba.height > max_dim:
+            rgba.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+        w = float(added.mediabox.width)
+        h = float(added.mediabox.height)
+        iw, ih = rgba.size
+
+        ov_writer = PdfWriter()
+        ov_page = ov_writer.add_blank_page(width=w, height=h)
+
+        smask = DecodedStreamObject()
+        smask.set_data(rgba.split()[3].tobytes())
+        smask.update(
+            {
+                NameObject("/Type"): NameObject("/XObject"),
+                NameObject("/Subtype"): NameObject("/Image"),
+                NameObject("/Width"): NumberObject(iw),
+                NameObject("/Height"): NumberObject(ih),
+                NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+                NameObject("/BitsPerComponent"): NumberObject(8),
+            }
+        )
+        smask_ref = ov_writer._add_object(smask)
+
+        xobj = DecodedStreamObject()
+        xobj.set_data(rgba.convert("RGB").tobytes())
+        xobj.update(
+            {
+                NameObject("/Type"): NameObject("/XObject"),
+                NameObject("/Subtype"): NameObject("/Image"),
+                NameObject("/Width"): NumberObject(iw),
+                NameObject("/Height"): NumberObject(ih),
+                NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+                NameObject("/BitsPerComponent"): NumberObject(8),
+                NameObject("/SMask"): smask_ref,
+            }
+        )
+        xobj_ref = ov_writer._add_object(xobj)
+
+        stream = DecodedStreamObject()
+        stream.set_data(f"q {w:.2f} 0 0 {h:.2f} 0 0 cm /OV1 Do Q".encode("latin-1"))
+        ov_page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/XObject"): DictionaryObject({NameObject("/OV1"): xobj_ref})}
+        )
+        ov_page[NameObject("/Contents")] = ov_writer._add_object(stream)
+
+        ov_buf = io.BytesIO()
+        ov_writer.write(ov_buf)
+        ov_reader = PdfReader(io.BytesIO(ov_buf.getvalue()))
+        added.merge_page(ov_reader.pages[0])
+        annotated_count += 1
+
+    if annotated_count == 0:
+        raise ValueError("Nomor halaman coretan tidak cocok dengan halaman PDF.")
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue(), annotated_count

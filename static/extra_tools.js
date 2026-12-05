@@ -1448,22 +1448,21 @@
     });
   }
 
-  /* ==================== BOOTSTRAP ==================== */
+  /* ==================== BOOTSTRAP (LAZY PER-TOOL INIT) ==================== */
   document.addEventListener("DOMContentLoaded", () => {
     const countEl = q("#toolCountLabel");
     if (countEl) {
       const totalCards = qa("#dashboardGrid .tool-card").length;
-      if (totalCards > 0) countEl.textContent = `${totalCards} alat siap pakai`;
+      if (totalCards > 0) countEl.textContent = `${totalCards} Hub • 41 fitur siap pakai`;
     }
-    initPdfSign();
-    initPdfSecurity();
-    initZipBatch();
-    initDiagramMaker();
-    initDiffChecker();
-    initStatConverter();
-    initCountdownTool();
-    initTableMaker();
-    if (typeof enhanceClearableInputs === "function") enhanceClearableInputs(document);
-    if (typeof syncAllClearButtons === "function") syncAllClearButtons(document);
+    const reg = window.registerToolInit || ((_id, fn) => fn());
+    reg("pdf-sign", initPdfSign);
+    reg("pdf-security", initPdfSecurity);
+    reg("zip-batch", initZipBatch);
+    reg("diagram-maker", initDiagramMaker);
+    reg("diff-checker", initDiffChecker);
+    reg("stat-converter", initStatConverter);
+    reg("countdown", initCountdownTool);
+    reg("table-maker", initTableMaker);
   });
 })();

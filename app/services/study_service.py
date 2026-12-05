@@ -756,3 +756,138 @@ def generate_diagram_code(
         "engine": "builtin",
         "model": "builtin-diagram-builder",
     }
+
+
+def answer_pdf_question(
+    document_text: str,
+    question: str,
+    history: list[dict[str, str]] | None = None,
+    use_gemini: bool = False,
+    gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
+) -> dict[str, Any]:
+    """Answer questions or analyze an uploaded PDF document using Gemini AI with offline retrieval fallback."""
+    doc = (document_text or "").strip()
+    q = (question or "").strip()
+    if len(doc) < 20:
+        raise ValueError("Teks dokumen PDF terlalu pendek atau belum dimuat.")
+    if len(q) < 2:
+        raise ValueError("Masukkan pertanyaan atau perintah analisis terlebih dahulu.")
+
+    # Extract page-delimited chunks if present (format: --- Halaman N ---)
+    page_blocks: list[tuple[int, str]] = []
+    parts = re.split(r"(?:^|\n)---\s*Halaman\s*(\d+)\s*---\s*\n?", doc)
+    if len(parts) >= 3:
+        for i in range(1, len(parts) - 1, 2):
+            pno = int(parts[i])
+            txt = parts[i + 1].strip()
+            if txt:
+                page_blocks.append((pno, txt))
+    if not page_blocks:
+        page_blocks = [(1, doc)]
+
+    # Rank relevant excerpts for long PDFs (>24k chars) so Gemini gets the most relevant pages + intro
+    q_terms = {
+        w.lower()
+        for w in re.findall(r"[A-Za-z0-9\u0600-\u06FF]{3,}", q)
+        if w.lower() not in {"apa", "yang", "dari", "dan", "untuk", "dengan", "pada", "dalam", "ini", "itu", "bagaimana", "jelaskan", "ringkas", "the", "and", "for", "what", "how"}
+    }
+
+    scored_pages: list[tuple[int, int, str]] = []
+    for pno, txt in page_blocks:
+        low = txt.lower()
+        score = sum(low.count(t) for t in q_terms) if q_terms else 0
+        scored_pages.append((score, pno, txt))
+
+    if len(doc) <= 24000:
+        context_for_ai = doc
+    else:
+        # Include first 2 pages (abstract/intro) + top scoring pages up to ~24k chars
+        selected_nums: list[int] = []
+        for pno, _ in page_blocks[:2]:
+            selected_nums.append(pno)
+        for _sc, pno, _ in sorted(scored_pages, key=lambda x: (-x[0], x[1])):
+            if pno not in selected_nums:
+                selected_nums.append(pno)
+        buf_parts: list[str] = []
+        total_len = 0
+        page_map = {pno: txt for pno, txt in page_blocks}
+        for pno in selected_nums:
+            chunk = f"--- Halaman {pno} ---\n{page_map[pno]}"
+            if total_len + len(chunk) > 24000 and buf_parts:
+                continue
+            buf_parts.append(chunk[:12000])
+            total_len += len(chunk)
+            if total_len >= 23000:
+                break
+        context_for_ai = "\n\n".join(buf_parts)
+
+    if use_gemini:
+        hist_lines: list[str] = []
+        for item in (history or [])[-6:]:
+            role = "Pengguna" if item.get("role") == "user" else "Asisten"
+            content = str(item.get("content") or "").strip()[:500]
+            if content:
+                hist_lines.append(f"{role}: {content}")
+        hist_block = ("\nRiwayat percakapan singkat:\n" + "\n".join(hist_lines) + "\n") if hist_lines else ""
+
+        prompt = (
+            "Kamu adalah asisten peneliti akademik yang membaca isi dokumen PDF mahasiswa.\n"
+            "Jawab pertanyaan pengguna BERDASARKAN dokumen di bawah secara akurat, jelas, terstruktur (gunakan poin bila membantu), "
+            "dan sertakan rujukan halaman seperti [Hal. 2] bila informasinya berasal dari halaman tertentu.\n"
+            "Jika informasi tidak ditemukan di dalam dokumen, katakan secara jujur.\n"
+            f"{hist_block}\n"
+            f"DOKUMEN PDF:\n{context_for_ai}\n\n"
+            f"PERTANYAAN PENGGUNA:\n{q}"
+        )
+        ans, model = gemini_generate_text(
+            prompt=prompt,
+            system_instruction="Jawab dalam Bahasa Indonesia yang rapi dan mudah dipahami (kecuali diminta bahasa lain). Selalu jujur merujuk teks dokumen.",
+            tier=gemini_tier,
+            api_key=gemini_api_key,
+        )
+        if ans and ans.strip():
+            matched_pages = sorted({int(m) for m in re.findall(r"\[Hal\.\s*(\d+)\]", ans)})
+            return {
+                "answer": ans.strip(),
+                "matched_pages": matched_pages,
+                "engine": "gemini",
+                "model": model,
+            }
+
+    # Offline smart extractive search fallback
+    candidates: list[tuple[int, int, str]] = []
+    for pno, txt in page_blocks:
+        sents = re.split(r"(?<=[.!?])\s+|\n+", txt)
+        for s in sents:
+            clean_s = s.strip()
+            if len(clean_s) < 25:
+                continue
+            low = clean_s.lower()
+            hits = sum(2 if re.search(rf"\b{re.escape(t)}\b", low) else (1 if t in low else 0) for t in q_terms)
+            if hits > 0 or not q_terms:
+                candidates.append((hits, pno, clean_s))
+
+    candidates.sort(key=lambda x: (-x[0], x[1]))
+    top = candidates[:6]
+    if not top:
+        fallback_text = (
+            "Tidak ditemukan kalimat yang cocok langsung dengan kata kunci pertanyaan dalam mode offline.\n"
+            "💡 Tips: Aktifkan **Gemini AI** di bagian atas halaman agar AI dapat memahami konteks dan menjawab pertanyaan secara mendalam."
+        )
+        return {"answer": fallback_text, "matched_pages": [], "engine": "builtin", "model": "builtin-pdf-search"}
+
+    lines = ["🔎 **Kutipan paling relevan yang ditemukan dari dokumen (Mode Offline):**", ""]
+    matched_p: list[int] = []
+    for _score, pno, sent in top:
+        if pno not in matched_p:
+            matched_p.append(pno)
+        lines.append(f"• **[Hal. {pno}]** {sent}")
+    lines.append("")
+    lines.append("💡 Aktifkan **Gemini AI** untuk penjelasan analitis, ringkasan mendalam, atau perbandingan teori.")
+    return {
+        "answer": "\n".join(lines),
+        "matched_pages": sorted(matched_p),
+        "engine": "builtin",
+        "model": "builtin-pdf-search",
+    }

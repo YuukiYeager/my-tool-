@@ -4032,3 +4032,326 @@ body.sidebar-open .scroll-top-btn {
     font-size: 0.75rem;
   }
 }
+
+/* ==================== UNIFIED HUBS, SPEED OPTIMIZATIONS & V6.0 TOOLS ==================== */
+.tool-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 160px;
+}
+
+.tool-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-right: 34px;
+}
+
+.tool-card-top .tool-card-icon {
+  margin-bottom: 0;
+}
+
+.hub-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--primary-soft);
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.hub-subnav-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px;
+  margin-bottom: 16px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hub-subnav-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.hub-tab-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.hub-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.hub-tab-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+/* Hide redundant inner writing tabs when unified hub subnav is active */
+.has-hub-subnav #panel-writing-studio .writing-tabs {
+  display: none;
+}
+
+.search-quick-hits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+/* Pomodoro Ambient White Noise */
+.pomo-ambient-box {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  width: 100%;
+}
+
+/* PDF Direct Annotator Stage */
+.pdf-ann-viewport {
+  margin-top: 12px;
+  width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pdf-ann-stack {
+  position: relative;
+  display: inline-block;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  background: #ffffff;
+  border-radius: 4px;
+  line-height: 0;
+}
+
+.pdf-ann-stack canvas {
+  display: block;
+}
+
+#annPdfInkCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* PDF AI Chat Box */
+.pdf-chat-box {
+  min-height: 220px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdf-chat-msg {
+  padding: 10px 13px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  max-width: 92%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pdf-chat-msg.user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.pdf-chat-msg.assistant {
+  align-self: flex-start;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.pdf-chat-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.pdf-chat-input-row .input-clear-wrap,
+.pdf-chat-input-row > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ATS CV & Official Letter Paper Preview */
+.doc-paper-preview {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 22px 24px;
+  min-height: 360px;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  overflow-x: auto;
+}
+
+.doc-paper-preview h2 {
+  margin: 0 0 2px;
+  font-size: 1.25rem;
+  color: #0f172a;
+}
+
+.doc-paper-preview h4 {
+  margin: 12px 0 4px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #1d4ed8;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 2px;
+}
+
+/* Chart Maker Canvas */
+.chart-canvas-wrap {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: repeating-conic-gradient(rgba(148, 163, 184, 0.16) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.chart-canvas-wrap canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+}
+
+/* LaTeX Preview Box */
+.latex-preview-box {
+  min-height: 180px;
+  padding: 24px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.latex-preview-box.bg-checker {
+  background: repeating-conic-gradient(rgba(148, 163, 184, 0.2) 0% 25%, #f8fafc 0% 50%) 50% / 16px 16px;
+}
+
+/* Attendance Tracker Cards */
+.att-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.att-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.att-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.att-bar-fill.safe {
+  background: #10b981;
+}
+
+.att-bar-fill.warn {
+  background: #f59e0b;
+}
+
+.att-bar-fill.danger {
+  background: #ef4444;
+}
+
+/* Budget Category Bar */
+.bud-cat-row {
+  margin-bottom: 8px;
+}
+
+.bud-cat-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  margin-bottom: 3px;
+}
+
+@media (max-width: 720px) {
+  .hub-tab-btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+
+  .pdf-chat-input-row {
+    flex-wrap: wrap;
+  }
+
+  .pdf-chat-input-row > button {
+    width: 100%;
+  }
+
+  .doc-paper-preview {
+    padding: 14px;
+  }
+}

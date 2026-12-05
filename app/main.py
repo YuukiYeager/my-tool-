@@ -13,11 +13,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.services.doc_pdf_service import render_campus_letter_pdf, render_cv_ats_pdf
 from app.services.gemini_service import (
     gemini_ocr_image,
     has_server_gemini_key,
@@ -39,6 +41,7 @@ from app.services.media_service import (
 )
 from app.services.pdf_service import (
     annotate_pdf,
+    annotate_pdf_pages,
     clean_arabic_text,
     compress_pdf,
     extract_pdf_images_preview,
@@ -54,6 +57,7 @@ from app.services.pdf_service import (
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
 from app.services.slang_bank import detect_language_info
 from app.services.study_service import (
+    answer_pdf_question,
     generate_academic_outline,
     generate_diagram_code,
     generate_flashcards,
@@ -72,8 +76,28 @@ if not STATIC_DIR.exists():
 app = FastAPI(
     title="MyToolz — Student Utility Hub",
     description="All-in-one utility web app for students: PDF tools, Video Downloader (YT/IG/TikTok), Image Compressor, Citation Generator, GPA Calculator, Pomodoro, and QR Code.",
-    version="1.0.0",
+    version="2.0.0",
 )
+
+# GZip compress HTML/CSS/JS/JSON (~75-80% smaller wire size for snappy mobile/APK loads)
+app.add_middleware(GZipMiddleware, minimum_size=512, compresslevel=6)
+
+
+@app.middleware("http")
+async def cache_control_middleware(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/"):
+        if "v" in request.query_params:
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        elif path.startswith("/static/vendor/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=604800")
+        else:
+            response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    elif path in ("/", "/sw.js"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -127,7 +151,19 @@ async def index() -> FileResponse:
     index_file = STATIC_DIR / "index.html"
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Frontend belum tersedia.")
-    return FileResponse(index_file)
+    return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js")
+async def service_worker() -> FileResponse:
+    sw_file = STATIC_DIR / "sw.js"
+    if not sw_file.exists():
+        raise HTTPException(status_code=404, detail="Service Worker tidak ditemukan.")
+    return FileResponse(
+        sw_file,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
 
 
 @app.get("/api/health")
@@ -330,6 +366,35 @@ async def api_pdf_annotate(
         headers={
             "Content-Disposition": _content_disposition(f"{stem}-signed.pdf"),
             "X-Page-Count": str(page_count),
+        },
+    )
+
+
+@app.post("/api/pdf/annotate-pages")
+async def api_pdf_annotate_pages(
+    file: UploadFile = File(...),
+    overlays: list[UploadFile] = File(...),
+    overlay_pages_json: str = Form(...),
+) -> Response:
+    pdf_bytes = await file.read()
+    try:
+        page_nums = json.loads(overlay_pages_json)
+        if not isinstance(page_nums, list) or len(page_nums) != len(overlays):
+            raise ValueError("Jumlah overlay tidak cocok dengan daftar nomor halaman.")
+        overlay_map: dict[int, bytes] = {}
+        for pno, ov in zip(page_nums, overlays):
+            overlay_map[int(pno)] = await ov.read()
+        result, annotated_count = await run_in_threadpool(annotate_pdf_pages, pdf_bytes, overlay_map)
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-annotated.pdf"),
+            "X-Annotated-Pages": str(annotated_count),
         },
     )
 
@@ -971,7 +1036,7 @@ async def api_study_flashcards_from_file(
         if ext == ".pdf" or mime == "application/pdf":
             source_kind = "pdf"
             pdf_res = await run_in_threadpool(extract_pdf_text, raw)
-            extracted = (pdf_res.get("text") or "").strip()
+            extracted = (pdf_res.get("full_text") or pdf_res.get("text") or "").strip()
             if len(extracted) < 20:
                 raise ValueError(
                     "PDF ini tidak memiliki teks yang bisa dipilih (kemungkinan hasil scan gambar). "
@@ -1048,6 +1113,59 @@ def api_study_outline(req: OutlineRequest) -> dict:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class PdfQaRequest(BaseModel):
+    document_text: str = Field(..., min_length=20, max_length=400000)
+    question: str = Field(..., min_length=2, max_length=2000)
+    history: list[dict[str, str]] = Field(default_factory=list)
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None)
+    gemini_tier: str = Field(default="fast")
+
+
+class DocPdfRequest(BaseModel):
+    doc_type: str = Field(default="cv")  # "cv" | "letter"
+    payload: dict = Field(default_factory=dict)
+    filename: str = Field(default="dokumen-mytoolz.pdf")
+
+
+@app.post("/api/study/pdf-qa")
+def api_study_pdf_qa(req: PdfQaRequest) -> dict:
+    try:
+        return answer_pdf_question(
+            document_text=req.document_text,
+            question=req.question,
+            history=req.history,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/docs/render-pdf")
+async def api_docs_render_pdf(req: DocPdfRequest) -> Response:
+    dtype = (req.doc_type or "cv").strip().lower()
+    try:
+        if dtype == "letter":
+            pdf_bytes = await run_in_threadpool(render_campus_letter_pdf, req.payload)
+            default_name = "surat-resmi-mahasiswa.pdf"
+        else:
+            pdf_bytes = await run_in_threadpool(render_cv_ats_pdf, req.payload)
+            default_name = "cv-ats-mahasiswa.pdf"
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    safe_name = Path((req.filename or default_name).strip()).name or default_name
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name += ".pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": _content_disposition(safe_name)},
+    )
 
 
 @app.post("/api/writing/ai-check")

@@ -910,6 +910,32 @@ def test_flashcards_from_file_unlimited_and_diagram() -> None:
     assert data["source_file"] == "materi-algo.txt"
     assert len(data["cards"]) >= 5
 
+    # Also verify real PDF file upload into flashcards-from-file
+    from app.services.doc_pdf_service import render_campus_letter_pdf
+
+    pdf_study = render_campus_letter_pdf(
+        {
+            "city": "Bandung",
+            "subject": "Ringkasan Basis Data",
+            "recipient": "Mahasiswa",
+            "body": (
+                "Normalisasi Basis Data adalah proses mengorganisasi tabel untuk mengurangi redundansi data.\n\n"
+                "Primary Key merupakan kolom unik yang mengidentifikasi setiap baris dalam tabel relasional.\n\n"
+                "Foreign Key adalah atribut yang menghubungkan satu tabel dengan primary key tabel lainnya."
+            ),
+            "sender_name": "Dosen",
+        }
+    )
+    fc_pdf = _request(
+        "POST",
+        "/api/study/flashcards-from-file",
+        files=[("file", ("basis-data.pdf", pdf_study, "application/pdf"))],
+        data={"count": "0", "use_gemini": "false"},
+    )
+    assert fc_pdf.status_code == 200, fc_pdf.text
+    assert fc_pdf.json()["source_kind"] == "pdf"
+    assert len(fc_pdf.json()["cards"]) >= 2
+
     diag = _request(
         "POST",
         "/api/study/diagram",
@@ -917,3 +943,111 @@ def test_flashcards_from_file_unlimited_and_diagram() -> None:
     )
     assert diag.status_code == 200, diag.text
     assert diag.json()["mermaid_code"].startswith("mindmap")
+
+
+def test_pdf_annotate_pages_qa_docs_and_perf_headers() -> None:
+    import json
+
+    # 1. Per-page transparent PNG annotation overlay
+    pdf_bytes = _make_blank_pdf(num_pages=3)
+    ov_img = Image.new("RGBA", (300, 420), (0, 0, 0, 0))
+    for x in range(40, 220):
+        for y in range(60, 82):
+            ov_img.putpixel((x, y), (250, 204, 21, 130))
+    ov_buf = io.BytesIO()
+    ov_img.save(ov_buf, format="PNG")
+
+    res_ov = _request(
+        "POST",
+        "/api/pdf/annotate-pages",
+        files=[
+            ("file", ("slide-kuliah.pdf", pdf_bytes, "application/pdf")),
+            ("overlays", ("page-2.png", ov_buf.getvalue(), "image/png")),
+        ],
+        data={"overlay_pages_json": json.dumps([2])},
+    )
+    assert res_ov.status_code == 200, res_ov.text
+    assert res_ov.headers.get("X-Annotated-Pages") == "1"
+    reader = PdfReader(io.BytesIO(res_ov.content))
+    assert len(reader.pages) == 3
+
+    # 2. PDF AI Chat Q&A (offline retrieval fallback with page citation)
+    doc_text = (
+        "--- Halaman 1 ---\n"
+        "Penelitian ini membahas pengaruh metode belajar aktif terhadap prestasi mahasiswa informatika.\n"
+        "--- Halaman 2 ---\n"
+        "Metodologi penelitian menggunakan pendekatan kuantitatif eksperimental dengan sampel 120 mahasiswa semester empat.\n"
+        "--- Halaman 3 ---\n"
+        "Hasil analisis menunjukkan peningkatan nilai rata-rata sebesar 18 persen pada kelas eksperimen."
+    )
+    qa = _request(
+        "POST",
+        "/api/study/pdf-qa",
+        json={
+            "document_text": doc_text,
+            "question": "Apa metodologi dan jumlah sampel penelitian ini?",
+            "use_gemini": False,
+        },
+    )
+    assert qa.status_code == 200, qa.text
+    qa_data = qa.json()
+    assert 2 in qa_data["matched_pages"]
+    assert "120" in qa_data["answer"]
+
+    # 3. ATS CV PDF & Official Campus Letter PDF
+    cv_res = _request(
+        "POST",
+        "/api/docs/render-pdf",
+        json={
+            "doc_type": "cv",
+            "filename": "cv-budi.pdf",
+            "payload": {
+                "full_name": "Budi Santoso",
+                "headline": "Mahasiswa Teknik Informatika Semester 6",
+                "email": "budi@kampus.ac.id",
+                "phone": "08123456789",
+                "summary": "Fokus pada pengembangan web FastAPI dan analisis data.",
+                "education": "S1 Teknik Informatika - Universitas Contoh (2023 - Sekarang)\n- IPK: 3.85 / 4.00",
+                "experience": "Asisten Lab Basis Data | 2025\n- Membimbing 40 mahasiswa praktikum SQL.",
+                "skills": "Python, FastAPI, JavaScript, SQL, Git",
+            },
+        },
+    )
+    assert cv_res.status_code == 200, cv_res.text
+    cv_reader = PdfReader(io.BytesIO(cv_res.content))
+    assert len(cv_reader.pages) >= 1
+    assert "BUDI SANTOSO" in (cv_reader.pages[0].extract_text() or "").upper()
+
+    ltr_res = _request(
+        "POST",
+        "/api/docs/render-pdf",
+        json={
+            "doc_type": "letter",
+            "filename": "surat-izin.pdf",
+            "payload": {
+                "city": "Bandung",
+                "date_str": "5 Desember 2026",
+                "subject": "Permohonan Izin Tidak Mengikuti Perkuliahan",
+                "recipient": "Yth. Bapak/Ibu Dosen Pengampu Mata Kuliah Algoritma",
+                "body": "Dengan hormat,\n\nSaya yang bertanda tangan di bawah ini memohon izin tidak dapat menghadiri perkuliahan dikarenakan sakit.",
+                "sender_name": "Budi Santoso",
+                "sender_nim": "230101234",
+                "sender_program": "S1 Teknik Informatika",
+            },
+        },
+    )
+    assert ltr_res.status_code == 200, ltr_res.text
+    ltr_reader = PdfReader(io.BytesIO(ltr_res.content))
+    assert len(ltr_reader.pages) >= 1
+    assert "Permohonan Izin" in (ltr_reader.pages[0].extract_text() or "")
+
+    # 4. Performance headers: Service Worker + immutable versioned static cache
+    sw = _request("GET", "/sw.js")
+    assert sw.status_code == 200
+    assert sw.headers.get("Service-Worker-Allowed") == "/"
+
+    css_res = _request("GET", "/static/styles.css?v=6.0.0", headers={"Accept-Encoding": "gzip"})
+    assert css_res.status_code == 200
+    assert "immutable" in (css_res.headers.get("Cache-Control") or "")
+    assert css_res.headers.get("Content-Encoding") == "gzip"
+

@@ -33,6 +33,109 @@ const TOOL_TITLES = {
   "stat-converter": "Statistik, Satuan & Hijriah",
   countdown: "Countdown Ujian & Deadline",
   "table-maker": "Pembuat Tabel Rapih",
+  "pdf-annotate": "Coret & Stabilo PDF",
+  "pdf-chat": "Bedah & Chat PDF AI",
+  "doc-templates": "CV ATS & Surat Resmi",
+  "chart-maker": "Pembuat Grafik Data",
+  "latex-maker": "Rumus Matematika / LaTeX",
+  attendance: "Tracker Absensi UAS",
+  "budget-split": "Budget & Split Bill",
+};
+
+const TOOL_HUBS = {
+  "pdf-studio": [
+    { tool: "pdf-merge", label: "📑 Gabung" },
+    { tool: "pdf-compress", label: "🗜️ Kompres" },
+    { tool: "pdf-split", label: "✂️ Pisah & Foto→PDF" },
+    { tool: "pdf-organize", label: "🧩 Edit Hal" },
+    { tool: "pdf-sign", label: "✍️ TTD & Nomor" },
+    { tool: "pdf-annotate", label: "🖍️ Coret & Stabilo" },
+    { tool: "pdf-security", label: "🔒 Kunci & Buka" },
+    { tool: "pdf-extract", label: "📄 Ekstrak" },
+  ],
+  "pdf-ai-ocr": [
+    { tool: "pdf-chat", label: "💬 Bedah & Chat PDF" },
+    { tool: "image-ocr", label: "🔍 OCR Gambar/PDF" },
+    { tool: "doc-scanner", label: "📷 Scan Dokumen" },
+  ],
+  "media-hub": [
+    { tool: "media-downloader", label: "🎬 Video & Story" },
+    { tool: "photo-downloader", label: "📸 Foto Sosmed/Web" },
+  ],
+  "image-hub": [
+    { tool: "image-tools", label: "🖼️ Kompres Gambar" },
+    { tool: "image-convert", label: "🔁 Ubah Format" },
+    { tool: "qr-generator", label: "📱 QR Code" },
+  ],
+  "writing-hub": [
+    { tool: "writing-studio", subtab: "summarize", label: "📝 Ringkas" },
+    { tool: "writing-studio", subtab: "paraphrase", label: "🔄 Parafrase" },
+    { tool: "writing-studio", subtab: "ai-check", label: "🕵️ Cek AI" },
+    { tool: "translator", label: "🌐 Terjemah" },
+    { tool: "text-tools", label: "✍️ Kata & Arab" },
+    { tool: "diff-checker", label: "🔍 Diff 2 Teks" },
+  ],
+  "academic-hub": [
+    { tool: "outline-maker", label: "📐 Kerangka Makalah/PPT" },
+    { tool: "citation", label: "📚 Sitasi Pustaka" },
+    { tool: "latex-maker", label: "🧪 Rumus LaTeX" },
+  ],
+  "visual-hub": [
+    { tool: "chart-maker", label: "📈 Grafik PNG" },
+    { tool: "table-maker", label: "📊 Tabel Rapih" },
+    { tool: "diagram-maker", label: "🗺️ Diagram & Mind Map" },
+  ],
+  "planner-hub": [
+    { tool: "schedule", label: "📅 Jadwal Kuliah" },
+    { tool: "attendance", label: "✅ Absensi UAS" },
+    { tool: "countdown", label: "⏳ Countdown Ujian" },
+    { tool: "gpa", label: "🎓 Kalkulator IPK" },
+  ],
+};
+
+const TOOL_TO_HUB = {};
+Object.entries(TOOL_HUBS).forEach(([hubId, tabs]) => {
+  tabs.forEach((t) => {
+    TOOL_TO_HUB[t.tool] = hubId;
+  });
+});
+
+/* Lazy per-tool initialization registry for ultra-fast initial load */
+const _lazyToolInits = new Map();
+const _initializedTools = new Set();
+
+window.registerToolInit = function registerToolInit(toolId, fn) {
+  if (!toolId || typeof fn !== "function") return;
+  if (!_lazyToolInits.has(toolId)) _lazyToolInits.set(toolId, []);
+  _lazyToolInits.get(toolId).push(fn);
+  if (_initializedTools.has(toolId)) {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`Late init error for ${toolId}:`, err);
+    }
+  } else if (getActiveToolId() === toolId) {
+    window.ensureToolInitialized(toolId);
+  }
+};
+
+window.ensureToolInitialized = function ensureToolInitialized(toolId) {
+  if (!toolId || _initializedTools.has(toolId)) return;
+  const fns = _lazyToolInits.get(toolId);
+  if (!fns || !fns.length) return;
+  _initializedTools.add(toolId);
+  for (const fn of fns) {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`Tool init error (${toolId}):`, err);
+    }
+  }
+  const panel = $(`#panel-${toolId}`);
+  if (panel) {
+    enhanceClearableInputs(panel);
+    syncAllClearButtons(panel);
+  }
 };
 
 const WRITING_TAB_META = {
@@ -374,8 +477,11 @@ function setWritingSubTab(tabKey, pushNav = false) {
   if (getActiveToolId() === "writing-studio") {
     $("#pageTitle").textContent = meta.pageTitle;
     $$(".nav-item").forEach((n) => n.classList.remove("active"));
-    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${key}"]`);
+    const nav =
+      $(`.nav-item[data-hub="writing-hub"]`) ||
+      $(`.nav-item[data-tool="writing-studio"][data-subtab="${key}"]`);
     if (nav) nav.classList.add("active");
+    renderHubSubnav("writing-studio", key);
     saveLastRoute("writing-studio", key);
   }
 }
@@ -594,8 +700,36 @@ function initBottomNav() {
   syncBottomNav();
 }
 
+function renderHubSubnav(toolId, subTab = null) {
+  const bar = $("#hubSubnavBar");
+  if (!bar) return;
+  const hubId = TOOL_TO_HUB[toolId];
+  if (!hubId || !TOOL_HUBS[hubId]) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    document.body.classList.remove("has-hub-subnav");
+    return;
+  }
+  const tabs = TOOL_HUBS[hubId];
+  bar.innerHTML = tabs
+    .map((t) => {
+      const isAct = t.tool === toolId && (!t.subtab || t.subtab === subTab);
+      const subAttr = t.subtab ? ` data-hub-subtab="${escapeHtml(t.subtab)}"` : "";
+      return `<button type="button" class="hub-tab-btn${isAct ? " active" : ""}" role="tab" aria-selected="${
+        isAct ? "true" : "false"
+      }" data-hub-tool="${escapeHtml(t.tool)}"${subAttr}>${escapeHtml(t.label)}</button>`;
+    })
+    .join("");
+  bar.classList.remove("hidden");
+  document.body.classList.add("has-hub-subnav");
+  const activeBtn = bar.querySelector(".hub-tab-btn.active");
+  activeBtn?.scrollIntoView({ inline: "nearest", block: "nearest" });
+}
+
 function applyToolUi(toolId, subTab = null, options = {}) {
   if (!TOOL_TITLES[toolId]) return;
+  window.ensureToolInitialized?.(toolId);
+
   $$(".tool-panel").forEach((p) => p.classList.remove("active"));
   $$(".nav-item").forEach((n) => n.classList.remove("active"));
 
@@ -606,15 +740,18 @@ function applyToolUi(toolId, subTab = null, options = {}) {
   if (toolId === "writing-studio") {
     resolvedSub = WRITING_TAB_META[subTab] ? subTab : activeWritingTab || "summarize";
     setWritingSubTab(resolvedSub, false);
-    const nav = $(`.nav-item[data-tool="writing-studio"][data-subtab="${resolvedSub}"]`);
-    if (nav) nav.classList.add("active");
     $("#pageTitle").textContent = WRITING_TAB_META[resolvedSub]?.pageTitle || TOOL_TITLES[toolId];
   } else {
-    const nav = $(`.nav-item[data-tool="${toolId}"]`);
-    if (nav) nav.classList.add("active");
     $("#pageTitle").textContent = TOOL_TITLES[toolId];
   }
 
+  const hubId = TOOL_TO_HUB[toolId];
+  const nav =
+    (hubId ? $(`.nav-item[data-hub="${hubId}"]`) : null) ||
+    $(`.nav-item[data-tool="${toolId}"]`);
+  if (nav) nav.classList.add("active");
+
+  renderHubSubnav(toolId, resolvedSub);
   saveLastRoute(toolId, resolvedSub);
   syncAllClearButtons(panel || document);
   syncBottomNav();
@@ -758,7 +895,24 @@ function initNavigation() {
     }
   }
 
-  // Global search filters dashboard cards and jumps to dashboard
+  // Delegated hub sub-tab click handler
+  $("#hubSubnavBar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-hub-tool]");
+    if (!btn) return;
+    switchTool(btn.dataset.hubTool, btn.dataset.hubSubtab || null);
+  });
+
+  // Global search filters Hub cards AND shows direct quick-jump sub-tool pills
+  const quickHitsBox = $("#searchQuickHits");
+  const allSubTools = [];
+  Object.values(TOOL_HUBS).forEach((tabs) => tabs.forEach((t) => allSubTools.push(t)));
+
+  quickHitsBox?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-qjump-tool]");
+    if (!btn) return;
+    switchTool(btn.dataset.qjumpTool, btn.dataset.qjumpSubtab || null);
+  });
+
   $("#globalSearch").addEventListener("input", (e) => {
     const q = e.target.value.trim().toLowerCase();
     if (q && getActiveToolId() !== "dashboard") {
@@ -771,7 +925,40 @@ function initNavigation() {
       card.style.display = match ? "" : "none";
       if (match) visible++;
     });
-    $("#toolCountLabel").textContent = `${visible} alat ditemukan`;
+
+    if (quickHitsBox) {
+      if (!q) {
+        quickHitsBox.classList.add("hidden");
+        quickHitsBox.innerHTML = "";
+      } else {
+        const hits = allSubTools
+          .filter((t) => {
+            const title = (TOOL_TITLES[t.tool] || "").toLowerCase();
+            return t.label.toLowerCase().includes(q) || title.includes(q) || t.tool.includes(q);
+          })
+          .slice(0, 8);
+        if (hits.length) {
+          quickHitsBox.innerHTML =
+            `<span class="tiny muted">⚡ Langsung buka:</span>` +
+            hits
+              .map(
+                (t) =>
+                  `<button type="button" class="mini-btn" data-qjump-tool="${escapeHtml(t.tool)}"${
+                    t.subtab ? ` data-qjump-subtab="${escapeHtml(t.subtab)}"` : ""
+                  }>${escapeHtml(t.label)}</button>`
+              )
+              .join("");
+          quickHitsBox.classList.remove("hidden");
+        } else {
+          quickHitsBox.classList.add("hidden");
+          quickHitsBox.innerHTML = "";
+        }
+      }
+    }
+
+    $("#toolCountLabel").textContent = q
+      ? `${visible} Hub ditemukan`
+      : `${visible} Hub • 41 fitur siap pakai`;
     syncClearButtonFor(e.target);
   });
 
@@ -1190,6 +1377,7 @@ const ZONE_PREVIEW_OPTS = {
   ocrDropzone: { tray: false },
   orgPdfDropzone: { tray: false },
   zipBatchDropzone: { tray: false },
+  annPdfDropzone: { tray: false },
   // Single-file tools: tray shows only the file that will actually be used
   compressDropzone: { single: true },
   splitDropzone: { single: true },
@@ -1199,6 +1387,7 @@ const ZONE_PREVIEW_OPTS = {
   signPdfDropzone: { single: true },
   lockPdfDropzone: { single: true },
   unlockPdfDropzone: { single: true },
+  chatPdfDropzone: { single: true },
 };
 
 function bindDropzone(zoneEl, inputEl, onFiles, opts = {}) {
@@ -5646,31 +5835,50 @@ function initWritingStudio() {
   updateAiInputMeta();
 }
 
-/* ==================== BOOTSTRAP ==================== */
+/* ==================== BOOTSTRAP (LAZY PER-TOOL INIT FOR FAST STARTUP) ==================== */
 document.addEventListener("DOMContentLoaded", () => {
+  // Cross-tool lazy proxy so any tool can call createSmartNote() before #notes is ever visited
+  window.createSmartNote = function createSmartNoteProxy(...args) {
+    window.ensureToolInitialized("notes");
+    if (window.createSmartNote !== createSmartNoteProxy) {
+      return window.createSmartNote(...args);
+    }
+  };
+
+  window.registerToolInit("pdf-merge", initPdfMerge);
+  window.registerToolInit("pdf-compress", initPdfCompress);
+  window.registerToolInit("pdf-split", initPdfSplitAndImg2Pdf);
+  window.registerToolInit("pdf-extract", initPdfExtract);
+  window.registerToolInit("image-ocr", initImageOcr);
+  window.registerToolInit("media-downloader", initMediaDownloader);
+  window.registerToolInit("photo-downloader", initPhotoDownloader);
+  window.registerToolInit("image-tools", initImageTools);
+  window.registerToolInit("image-convert", initImageConverter);
+  window.registerToolInit("qr-generator", initQrGenerator);
+  window.registerToolInit("notes", initNotesTool);
+  window.registerToolInit("lecture-recorder", initLectureRecorder);
+  window.registerToolInit("citation", initCitationGenerator);
+  window.registerToolInit("gpa", initGpaCalculator);
+  window.registerToolInit("pomodoro", initPomodoroAndTasks);
+  window.registerToolInit("text-tools", initTextTools);
+  window.registerToolInit("writing-studio", initWritingStudio);
+
   initNavigation();
   initGeminiSettings();
   initMobileAccess();
-  checkServerHealth();
-  initPdfMerge();
-  initPdfCompress();
-  initPdfSplitAndImg2Pdf();
-  initPdfExtract();
-  initImageOcr();
-  initMediaDownloader();
-  initPhotoDownloader();
-  initImageTools();
-  initImageConverter();
   initBottomNav();
-  initQrGenerator();
-  initNotesTool();
-  initLectureRecorder();
-  initCitationGenerator();
-  initGpaCalculator();
-  initPomodoroAndTasks();
-  initTextTools();
-  initWritingStudio();
-  enhanceClearableInputs(document);
+  checkServerHealth();
+
+  // Only enhance visible shell + active panel upfront; other panels enhance on first open
+  enhanceClearableInputs($("#panel-dashboard"));
+  enhanceClearableInputs($("#geminiModalBackdrop"));
   initSessionDraftPersistence();
-  syncAllClearButtons(document);
+  syncAllClearButtons($("#panel-dashboard"));
+
+  // Register PWA Service Worker after load for instant repeat launches on phone/tablet
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
 });
