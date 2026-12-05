@@ -1453,7 +1453,7 @@
     const countEl = q("#toolCountLabel");
     if (countEl) {
       const totalCards = qa("#dashboardGrid .tool-card").length;
-      if (totalCards > 0) countEl.textContent = `${totalCards} Hub • 46 fitur siap pakai`;
+      if (totalCards > 0) countEl.textContent = `${totalCards} Hub • 47 fitur siap pakai`;
     }
     const reg = window.registerToolInit || ((_id, fn) => fn());
     reg("pdf-sign", initPdfSign);

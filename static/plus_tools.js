@@ -2363,6 +2363,321 @@
     });
   }
 
+  /* ==================== 12. PDF REPAIR & NORMALIZER (STRICTLY UNENCRYPTED CLIENT-SIDE) ==================== */
+  let localPdfLibPromise = null;
+  function loadLocalPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (localPdfLibPromise) return localPdfLibPromise;
+    localPdfLibPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "/static/vendor/pdf-lib/pdf-lib.min.js?v=1.17.1";
+      s.onload = () => (window.PDFLib ? resolve(window.PDFLib) : reject(new Error("pdf-lib gagal dimuat.")));
+      s.onerror = () => {
+        localPdfLibPromise = null;
+        reject(new Error("Gagal memuat library pdf-lib."));
+      };
+      document.head.appendChild(s);
+    });
+    return localPdfLibPromise;
+  }
+
+  // Minimal 100% client-side ZIP (STORED method) builder so batch downloads never leave the browser
+  function buildClientZipBlob(entries) {
+    const crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+    const crc32 = (bytes) => {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
+
+    const enc = new TextEncoder();
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+
+    for (const ent of entries) {
+      const nameBytes = enc.encode(ent.name);
+      const data = ent.data instanceof Uint8Array ? ent.data : new Uint8Array(ent.data);
+      const crc = crc32(data);
+      const len = data.length;
+
+      const lh = new ArrayBuffer(30 + nameBytes.length);
+      const lv = new DataView(lh);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      lv.setUint16(8, 0, true); // STORED
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, len, true);
+      lv.setUint32(22, len, true);
+      lv.setUint16(26, nameBytes.length, true);
+      new Uint8Array(lh, 30).set(nameBytes);
+      locals.push(new Uint8Array(lh), data);
+
+      const ch = new ArrayBuffer(46 + nameBytes.length);
+      const cv = new DataView(ch);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, len, true);
+      cv.setUint32(24, len, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, offset, true);
+      new Uint8Array(ch, 46).set(nameBytes);
+      centrals.push(new Uint8Array(ch));
+
+      offset += 30 + nameBytes.length + len;
+    }
+
+    const centralSize = centrals.reduce((s, a) => s + a.length, 0);
+    const eocd = new ArrayBuffer(22);
+    const ev = new DataView(eocd);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+
+    return new Blob([...locals, ...centrals, new Uint8Array(eocd)], { type: "application/zip" });
+  }
+
+  function initPdfRepair() {
+    const dropzone = q("#repairPdfDropzone");
+    const fileInput = q("#repairPdfFileInput");
+    const labelEl = q("#repairPdfLabel");
+    const modeSel = q("#repairPdfModeSelect");
+    const stripMetaCheck = q("#repairPdfStripMetaCheck");
+    const statsBar = q("#repairPdfStatsBar");
+    const listEl = q("#repairPdfList");
+    const clearBtn = q("#repairPdfClearBtn");
+    const runBtn = q("#repairPdfRunBtn");
+    const zipBtn = q("#repairPdfZipBtn");
+    if (!dropzone || !listEl || !runBtn) return;
+
+    let queue = []; // { id, file, status: 'pending'|'processing'|'ok'|'encrypted'|'error', msg, pages, outBytes, outName }
+    let busy = false;
+
+    function updateControls() {
+      const hasItems = queue.length > 0;
+      const doneItems = queue.filter((it) => it.status === "ok" && it.outBytes);
+      const errCount = queue.filter((it) => it.status === "encrypted" || it.status === "error").length;
+
+      labelEl.textContent = hasItems
+        ? `${queue.length} file PDF dipilih • 100% diproses lokal di browser`
+        : "Diproses langsung di browser dengan pdf-lib • PDF berpassword/terenkripsi otomatis ditolak";
+
+      clearBtn.disabled = busy || !hasItems;
+      runBtn.disabled = busy || !hasItems;
+      zipBtn.disabled = busy || doneItems.length === 0;
+
+      if (!hasItems) {
+        statsBar.classList.add("hidden");
+        statsBar.innerHTML = "";
+      } else {
+        statsBar.classList.remove("hidden");
+        statsBar.innerHTML = `
+          <span class="badge badge-muted">Total: ${queue.length} file</span>
+          <span class="badge badge-success">Berhasil: ${doneItems.length}</span>
+          ${errCount ? `<span class="badge" style="background:rgba(239,68,68,0.14);color:#dc2626;">Ditolak/Gagal: ${errCount}</span>` : ""}
+        `;
+      }
+    }
+
+    function renderQueue() {
+      if (!queue.length) {
+        listEl.classList.add("hidden");
+        listEl.innerHTML = "";
+        updateControls();
+        return;
+      }
+
+      listEl.classList.remove("hidden");
+      listEl.innerHTML = queue
+        .map((it) => {
+          let statusBadge = `<span class="badge badge-muted">Menunggu</span>`;
+          if (it.status === "processing") {
+            statusBadge = `<span class="badge badge-muted">⏳ Memproses...</span>`;
+          } else if (it.status === "ok") {
+            const outSz = formatBytes(it.outBytes.byteLength);
+            statusBadge = `<span class="badge badge-success">✅ Dinormalisasi (${it.pages} hal • ${outSz})</span>`;
+          } else if (it.status === "encrypted") {
+            statusBadge = `<span class="badge" style="background:rgba(239,68,68,0.14);color:#dc2626;">🔒 Terenkripsi (Ditolak)</span>`;
+          } else if (it.status === "error") {
+            statusBadge = `<span class="badge" style="background:rgba(239,68,68,0.14);color:#dc2626;">❌ Gagal</span>`;
+          }
+
+          return `
+            <div class="file-row">
+              <div class="file-info">
+                <div class="file-name">${escapeHtml(it.file.name)} <span class="muted tiny">(${formatBytes(it.file.size)})</span></div>
+                <div class="file-size" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px;">
+                  ${statusBadge}
+                  ${it.msg ? `<span class="tiny muted">${escapeHtml(it.msg)}</span>` : ""}
+                </div>
+              </div>
+              <div class="file-actions">
+                ${
+                  it.status === "ok" && it.outBytes
+                    ? `<button type="button" class="mini-btn" data-rep-dl="${escapeHtml(it.id)}">⬇️ Unduh</button>`
+                    : ""
+                }
+                <button type="button" class="mini-btn danger" data-rep-del="${escapeHtml(it.id)}" ${busy ? "disabled" : ""} aria-label="Hapus">✕</button>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      updateControls();
+    }
+
+    async function processItem(item) {
+      item.status = "processing";
+      item.msg = "";
+      renderQueue();
+
+      try {
+        const PDFLib = await loadLocalPdfLib();
+        const arrayBuffer = await item.file.arrayBuffer();
+
+        // Standard PDFDocument.load WITHOUT ignoreEncryption: true — strictly rejects any encrypted PDF
+        const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+        if (pdfDoc.isEncrypted) {
+          throw new Error("EncryptedPDF");
+        }
+
+        if (stripMetaCheck?.checked) {
+          pdfDoc.setTitle("");
+          pdfDoc.setAuthor("");
+          pdfDoc.setSubject("");
+          pdfDoc.setKeywords([]);
+          pdfDoc.setProducer("MyToolz PDF Normalizer");
+          pdfDoc.setCreator("MyToolz PDF Normalizer");
+          pdfDoc.setModificationDate(new Date());
+        }
+
+        const useObjectStreams = modeSel?.value === "compact";
+        const outBytes = await pdfDoc.save({ useObjectStreams });
+        const stem = item.file.name.replace(/\.pdf$/i, "") || "dokumen";
+        item.pages = pdfDoc.getPageCount();
+        item.outBytes = outBytes;
+        item.outName = `${stem}_normalized.pdf`;
+        item.status = "ok";
+        item.msg = useObjectStreams ? "Object streams dioptimalkan" : "Mode kompatibel maksimal";
+      } catch (err) {
+        const rawMsg = String(err?.message || err || "");
+        if (/encrypt|password/i.test(rawMsg)) {
+          item.status = "encrypted";
+          item.msg = "PDF ini terenkripsi / memiliki sandi. Gunakan tab 🔒 Kunci & Buka jika memiliki password-nya.";
+        } else {
+          item.status = "error";
+          item.msg = rawMsg.slice(0, 120) || "File bukan PDF valid atau tidak bisa diperbaiki.";
+        }
+        item.outBytes = null;
+      }
+    }
+
+    async function runAll() {
+      if (busy || !queue.length) return;
+      busy = true;
+      runBtn.textContent = "⏳ Menormalisasi...";
+      updateControls();
+
+      try {
+        for (const item of queue) {
+          await processItem(item);
+        }
+        renderQueue();
+        const okCount = queue.filter((i) => i.status === "ok").length;
+        const encCount = queue.filter((i) => i.status === "encrypted").length;
+        if (okCount > 0 && encCount === 0) {
+          showToast(`✅ ${okCount} PDF berhasil diperbaiki & siap diunduh!`, "success");
+        } else if (okCount > 0 && encCount > 0) {
+          showToast(`${okCount} PDF berhasil dinormalisasi, ${encCount} PDF terenkripsi ditolak.`, "info");
+        } else if (encCount > 0) {
+          showToast("PDF terenkripsi ditolak — alat ini hanya untuk PDF tanpa sandi.", "error");
+        } else {
+          showToast("Gagal menormalisasi file PDF yang dipilih.", "error");
+        }
+      } finally {
+        busy = false;
+        runBtn.textContent = "🛠️ Perbaiki & Normalisasi";
+        renderQueue();
+      }
+    }
+
+    bindDropzone(dropzone, fileInput, (picked) => {
+      const pdfs = picked.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+      if (pdfs.length !== picked.length) showToast("Hanya file .pdf yang diterima.", "error");
+      if (!pdfs.length) return;
+
+      pdfs.forEach((f) => {
+        queue.push({
+          id: `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          file: f,
+          status: "pending",
+          msg: "",
+          pages: 0,
+          outBytes: null,
+          outName: "",
+        });
+      });
+      renderQueue();
+    });
+
+    listEl.addEventListener("click", (e) => {
+      const dlBtn = e.target.closest("[data-rep-dl]");
+      if (dlBtn) {
+        const it = queue.find((x) => x.id === dlBtn.dataset.repDl);
+        if (it?.outBytes) {
+          triggerDownload(new Blob([it.outBytes], { type: "application/pdf" }), it.outName);
+        }
+        return;
+      }
+      const delBtn = e.target.closest("[data-rep-del]");
+      if (delBtn && !busy) {
+        queue = queue.filter((x) => x.id !== delBtn.dataset.repDel);
+        renderQueue();
+      }
+    });
+
+    clearBtn?.addEventListener("click", () => {
+      if (busy) return;
+      queue = [];
+      renderQueue();
+    });
+
+    runBtn.addEventListener("click", runAll);
+
+    zipBtn?.addEventListener("click", () => {
+      const done = queue.filter((it) => it.status === "ok" && it.outBytes);
+      if (!done.length) return showToast("Belum ada PDF hasil normalisasi untuk dikemas.", "info");
+      const used = new Set();
+      const entries = done.map((it) => {
+        let name = it.outName || "normalized.pdf";
+        let n = 2;
+        while (used.has(name.toLowerCase())) {
+          const base = it.outName.replace(/\.pdf$/i, "");
+          name = `${base}-${n++}.pdf`;
+        }
+        used.add(name.toLowerCase());
+        return { name, data: it.outBytes };
+      });
+      const zipBlob = buildClientZipBlob(entries);
+      triggerDownload(zipBlob, "pdf-normalized-mytoolz.zip");
+      showToast(`📦 ${entries.length} PDF dikemas ke ZIP secara lokal!`, "success");
+    });
+
+    updateControls();
+  }
+
   /* ==================== LAZY REGISTRATION ==================== */
   document.addEventListener("DOMContentLoaded", () => {
     const reg = window.registerToolInit || ((_id, fn) => fn());
@@ -2377,6 +2692,7 @@
     reg("flashcards", initFlashcardsTts);
     reg("pomodoro", initPomodoroWhiteNoise);
     reg("writing-studio", initWritingProofreaderAndDocx);
+    reg("pdf-repair", initPdfRepair);
     initTodayAgenda();
     initLanTransferAndSync();
   });
