@@ -1175,8 +1175,9 @@
         .join("");
     }
 
-    function tickTimers() {
+    function tickTimers(force = false) {
       if (!items.length) return;
+      if (!force && (document.hidden || !q("#panel-countdown")?.classList.contains("active"))) return;
       items.forEach((it) => {
         const box = listEl.querySelector(`[data-cd-timer="${CSS.escape(it.id)}"]`);
         if (!box) return;
@@ -1235,7 +1236,13 @@
     });
 
     render();
-    setInterval(tickTimers, 1000);
+    setInterval(() => tickTimers(false), 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && q("#panel-countdown")?.classList.contains("active")) tickTimers(true);
+    });
+    window.addEventListener("mytool:panel-change", (ev) => {
+      if (ev.detail?.toolId === "countdown") tickTimers(true);
+    });
   }
 
   /* ==================== 8. CLEAN TABLE MAKER (CSV / EXCEL -> MD / HTML / PNG) ==================== */
@@ -1453,7 +1460,7 @@
     const countEl = q("#toolCountLabel");
     if (countEl) {
       const totalCards = qa("#dashboardGrid .tool-card").length;
-      if (totalCards > 0) countEl.textContent = `${totalCards} Hub • 47 fitur siap pakai`;
+      if (totalCards > 0) countEl.textContent = `${totalCards} Hub • 46 fitur siap pakai`;
     }
     const reg = window.registerToolInit || ((_id, fn) => fn());
     reg("pdf-sign", initPdfSign);

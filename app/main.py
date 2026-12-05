@@ -11,6 +11,7 @@ import socket
 import time
 import uuid
 import zipfile
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
@@ -175,9 +176,9 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyToolz — Student Utility Hub",
-        "version": "1.6.0",
+        "version": "7.2.0",
         "ffmpeg_available": has_ffmpeg(),
-        "deno_available": has_deno(),
+        "deno_available": bool(js_runtimes),
         "js_runtimes": js_runtimes,
         "server_cookies_configured": has_server_cookies(),
         "gemini_configured": has_server_gemini_key(),
@@ -208,6 +209,12 @@ def _detect_lan_ip() -> str | None:
     return None
 
 
+@lru_cache(maxsize=16)
+def _cached_qr_data_url(target_url: str) -> str:
+    png = generate_qr_code(target_url, box_size=7, fill_color="#0f172a", back_color="#ffffff")
+    return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+
+
 @app.get("/api/network/mobile-access")
 def api_mobile_access(request: Request) -> dict:
     """Return ready-to-scan QR codes & URLs for opening MyTool on a phone (Local WiFi + Online HTTPS)."""
@@ -223,19 +230,15 @@ def api_mobile_access(request: Request) -> dict:
     render_url = os.environ.get("MYTOOL_RENDER_URL", "https://mytool-hub.onrender.com").strip()
     vercel_url = os.environ.get("MYTOOL_VERCEL_URL", "https://mytool-hush.vercel.app").strip()
 
-    def _qr_data_url(target_url: str) -> str:
-        png = generate_qr_code(target_url, box_size=7, fill_color="#0f172a", back_color="#ffffff")
-        return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-
     return {
         "is_cloud": is_cloud,
         "lan_ip": lan_ip,
         "local_url": local_url,
-        "local_qr": _qr_data_url(local_url) if local_url else None,
+        "local_qr": _cached_qr_data_url(local_url) if local_url else None,
         "render_url": render_url,
-        "render_qr": _qr_data_url(render_url),
+        "render_qr": _cached_qr_data_url(render_url),
         "vercel_url": vercel_url,
-        "vercel_qr": _qr_data_url(vercel_url),
+        "vercel_qr": _cached_qr_data_url(vercel_url),
     }
 
 
@@ -444,6 +447,25 @@ async def api_pdf_unlock(
     )
 
 
+def _build_zip_batch_bytes(entries: list[tuple[str, bytes]]) -> bytes:
+    buf = io.BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, (raw_name, data) in enumerate(entries):
+            # Prevent path traversal inside ZIP
+            clean_name = Path(raw_name).name or f"file-{idx + 1}"
+            stem = Path(clean_name).stem or f"file-{idx + 1}"
+            ext = Path(clean_name).suffix
+            final_name = clean_name
+            counter = 2
+            while final_name.lower() in used:
+                final_name = f"{stem}-{counter}{ext}"
+                counter += 1
+            used.add(final_name.lower())
+            zf.writestr(final_name, data)
+    return buf.getvalue()
+
+
 @app.post("/api/files/zip-batch")
 async def api_files_zip_batch(
     files: list[UploadFile] = File(...),
@@ -462,33 +484,27 @@ async def api_files_zip_batch(
     except json.JSONDecodeError:
         custom_names = []
 
-    buf = io.BytesIO()
-    used: set[str] = set()
+    entries: list[tuple[str, bytes]] = []
     total_in = 0
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for idx, f in enumerate(files):
-            data = await f.read()
-            total_in += len(data)
-            if total_in > 80 * 1024 * 1024:
-                raise HTTPException(status_code=400, detail="Total ukuran file maksimal 80 MB.")
-            raw_name = str(custom_names[idx]).strip() if idx < len(custom_names) and str(custom_names[idx]).strip() else (f.filename or f"file-{idx + 1}")
-            # Prevent path traversal inside ZIP
-            clean_name = Path(raw_name).name or f"file-{idx + 1}"
-            stem = Path(clean_name).stem or f"file-{idx + 1}"
-            ext = Path(clean_name).suffix
-            final_name = clean_name
-            counter = 2
-            while final_name.lower() in used:
-                final_name = f"{stem}-{counter}{ext}"
-                counter += 1
-            used.add(final_name.lower())
-            zf.writestr(final_name, data)
+    for idx, f in enumerate(files):
+        data = await f.read()
+        total_in += len(data)
+        if total_in > 80 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Total ukuran file maksimal 80 MB.")
+        raw_name = (
+            str(custom_names[idx]).strip()
+            if idx < len(custom_names) and str(custom_names[idx]).strip()
+            else (f.filename or f"file-{idx + 1}")
+        )
+        entries.append((raw_name, data))
+
+    zip_bytes = await run_in_threadpool(_build_zip_batch_bytes, entries)
 
     safe_zip = Path(zip_name.strip() or "arsip-mytoolz.zip").name
     if not safe_zip.lower().endswith(".zip"):
         safe_zip += ".zip"
     return Response(
-        content=buf.getvalue(),
+        content=zip_bytes,
         media_type="application/zip",
         headers={
             "Content-Disposition": _content_disposition(safe_zip),
@@ -1217,9 +1233,13 @@ def _clean_lan_pin(pin: str) -> str:
 
 def _prune_lan_clips(pin_key: str) -> list[dict]:
     now = time.time()
-    bucket = [it for it in _LAN_CLIPS.get(pin_key, []) if now - it["created_ts"] < _LAN_TTL_SECONDS]
-    _LAN_CLIPS[pin_key] = bucket[-15:]
-    return _LAN_CLIPS[pin_key]
+    for k in list(_LAN_CLIPS.keys()):
+        fresh = [it for it in _LAN_CLIPS[k] if now - it["created_ts"] < _LAN_TTL_SECONDS][-15:]
+        if fresh:
+            _LAN_CLIPS[k] = fresh
+        else:
+            _LAN_CLIPS.pop(k, None)
+    return _LAN_CLIPS.setdefault(pin_key, [])
 
 
 @app.post("/api/docs/extract-docx")

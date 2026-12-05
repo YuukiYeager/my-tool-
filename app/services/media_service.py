@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,6 +17,7 @@ import yt_dlp
 ALLOWED_COOKIE_BROWSERS = {"chrome", "edge", "firefox", "brave", "opera", "vivaldi"}
 
 
+@lru_cache(maxsize=1)
 def get_ffmpeg_path() -> str | None:
     """Return system ffmpeg path, or fall back to bundled imageio-ffmpeg binary."""
     sys_ff = shutil.which("ffmpeg")
@@ -32,6 +34,7 @@ def get_ffmpeg_path() -> str | None:
     return None
 
 
+@lru_cache(maxsize=1)
 def get_deno_path() -> str | None:
     """Return system deno path, or fall back to bundled deno wheel binary."""
     sys_deno = shutil.which("deno")
@@ -48,13 +51,12 @@ def get_deno_path() -> str | None:
     return None
 
 
-def get_js_runtimes() -> dict[str, dict[str, str]]:
-    """Detect all available JS runtimes for yt-dlp EJS (deno, node, bun, quickjs)."""
-    runtimes: dict[str, dict[str, str]] = {}
-
+@lru_cache(maxsize=1)
+def _detect_js_runtimes_cached() -> tuple[tuple[str, str], ...]:
+    found_list: list[tuple[str, str]] = []
     deno_exe = get_deno_path()
     if deno_exe:
-        runtimes["deno"] = {"path": deno_exe}
+        found_list.append(("deno", deno_exe))
 
     for rt_name, bins in (
         ("node", ("node", "nodejs")),
@@ -64,10 +66,14 @@ def get_js_runtimes() -> dict[str, dict[str, str]]:
         for b in bins:
             found = shutil.which(b)
             if found:
-                runtimes[rt_name] = {"path": found}
+                found_list.append((rt_name, found))
                 break
+    return tuple(found_list)
 
-    return runtimes
+
+def get_js_runtimes() -> dict[str, dict[str, str]]:
+    """Detect all available JS runtimes for yt-dlp EJS (deno, node, bun, quickjs)."""
+    return {name: {"path": path} for name, path in _detect_js_runtimes_cached()}
 
 
 def has_ffmpeg() -> bool:

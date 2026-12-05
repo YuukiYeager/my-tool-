@@ -12,7 +12,8 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=7.1.0" />
+  <link rel="preload" href="/static/styles.css?v=7.2.0" as="style" />
+  <link rel="stylesheet" href="/static/styles.css?v=7.2.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -40,7 +41,7 @@
         <div class="nav-group">
           <div class="nav-label">Dokumen &amp; PDF</div>
           <button class="nav-item" data-tool="pdf-merge" data-hub="pdf-studio">
-            <span class="nav-icon">📑</span><span>PDF Studio (9-in-1)</span>
+            <span class="nav-icon">📑</span><span>PDF Studio (8-in-1)</span>
           </button>
           <button class="nav-item" data-tool="pdf-chat" data-hub="pdf-ai-ocr">
             <span class="nav-icon">💬</span><span>Bedah PDF AI &amp; OCR</span>
@@ -145,7 +146,7 @@
         <section id="panel-dashboard" class="tool-panel active">
           <div class="hero-card">
             <div class="hero-badge">🎓 All-in-One Toolkit Mahasiswa • Ringkas &amp; Super Cepat</div>
-            <h2>47 fitur kuliah lengkap, tergabung rapi dalam 16 Hub pintar.</h2>
+            <h2>46 fitur kuliah lengkap, tergabung rapi dalam 16 Hub pintar.</h2>
             <p>Olah &amp; coret PDF pakai Apple Pencil, bedah jurnal pakai AI, ekspor .PPTX &amp; baca .DOCX, koreksi EYD V, buat grafik &amp; CV ATS, hingga sinkron instan 1-WiFi — cepat, responsif, dan privat.</p>
             <div class="hero-actions">
               <button class="btn btn-secondary" data-jump="pdf-merge">📑 PDF Studio</button>
@@ -182,7 +183,7 @@
             <h3>Pilih Hub Utilitas</h3>
             <div class="inline-btns">
               <button id="dashSyncBtn" type="button" class="mini-btn" title="Ekspor atau impor semua data HP ↔ PC">💾 Backup Data</button>
-              <span id="toolCountLabel" class="muted">16 Hub • 47 fitur siap pakai</span>
+              <span id="toolCountLabel" class="muted">16 Hub • 46 fitur siap pakai</span>
             </div>
           </div>
 
@@ -190,13 +191,13 @@
           <div id="searchQuickHits" class="search-quick-hits hidden"></div>
 
           <div id="dashboardGrid" class="tool-grid">
-            <article class="tool-card" data-jump="pdf-merge" data-hub="pdf-studio" data-keywords="pdf studio gabung merge kompres compress pisah split foto ke pdf edit halaman putar rotate hapus ttd tanda tangan watermark nomor halaman coret stabilo annotator apple pencil kunci buka password lock unlock perbaiki repair normalisasi normalize ekstrak teks gambar">
+            <article class="tool-card" data-jump="pdf-merge" data-hub="pdf-studio" data-keywords="pdf studio gabung merge kompres compress pisah split foto ke pdf edit halaman putar rotate hapus ttd tanda tangan watermark nomor halaman coret stabilo annotator apple pencil kunci buka password lock unlock ekstrak teks gambar">
               <div class="tool-card-top">
                 <div class="tool-card-icon accent-blue">📑</div>
-                <span class="hub-badge">9 alat</span>
+                <span class="hub-badge">8 alat</span>
               </div>
               <h4>PDF Studio Lengkap</h4>
-              <p>Gabung, kompres, pisah/foto→PDF, edit halaman, TTD &amp; nomor, <strong>coret/stabilo PDF</strong>, perbaiki/normalisasi, kunci password, &amp; ekstrak.</p>
+              <p>Gabung, kompres, pisah/foto→PDF, edit halaman, TTD &amp; nomor, <strong>coret/stabilo PDF</strong>, kunci password, &amp; ekstrak.</p>
             </article>
 
             <article class="tool-card" data-jump="pdf-chat" data-hub="pdf-ai-ocr" data-keywords="bedah chat tanya jawab pdf jurnal ai reader ocr ambil teks gambar foto paste clipboard arab scan dokumen camscanner kamera">
@@ -2397,55 +2398,6 @@
           </div>
         </section>
 
-        <!-- 20B. PDF REPAIR & NORMALIZER (STRICTLY UNENCRYPTED CLIENT-SIDE) -->
-        <section id="panel-pdf-repair" class="tool-panel">
-          <div class="panel-header">
-            <div>
-              <h2>🛠️ Perbaiki &amp; Normalisasi PDF (100% Lokal di Browser)</h2>
-              <p class="muted">Bangun ulang struktur internal &amp; XRef PDF yang tidak terbaca LMS/printer agar kompatibel kembali — berjalan lokal tanpa unggah ke server (khusus PDF tidak terenkripsi).</p>
-            </div>
-          </div>
-
-          <div class="card">
-            <div id="repairPdfDropzone" class="dropzone" tabindex="0">
-              <input id="repairPdfFileInput" type="file" accept="application/pdf,.pdf" multiple hidden />
-              <div class="dropzone-icon">🛠️</div>
-              <div class="dropzone-title">Klik atau seret 1 atau banyak file PDF (tanpa sandi) ke sini</div>
-              <div id="repairPdfLabel" class="dropzone-sub">Diproses langsung di browser dengan pdf-lib • PDF berpassword/terenkripsi otomatis ditolak</div>
-            </div>
-
-            <div class="two-col-tight" style="margin-top: 14px; align-items: end;">
-              <div class="form-group" style="margin-top: 0;">
-                <label class="field-label" for="repairPdfModeSelect">Mode Normalisasi Output</label>
-                <select id="repairPdfModeSelect" class="input">
-                  <option value="compat" selected>🖨️ Kompatibel Maksimal (Tanpa Object Streams — cocok LMS &amp; printer)</option>
-                  <option value="compact">📦 Rapi &amp; Ringkas (Dengan Object Streams modern)</option>
-                </select>
-              </div>
-              <div class="form-group" style="margin-top: 0;">
-                <label class="rec-check" style="margin-left: 0; padding: 9px 0;">
-                  <input id="repairPdfStripMetaCheck" type="checkbox" />
-                  <span>Bersihkan metadata pembuat &amp; perbarui stempel waktu</span>
-                </label>
-              </div>
-            </div>
-
-            <div id="repairPdfStatsBar" class="inline-btns hidden" style="margin-top: 12px; flex-wrap: wrap;"></div>
-
-            <div id="repairPdfList" class="file-list compact-list hidden" style="margin-top: 10px;"></div>
-
-            <div class="action-bar" style="justify-content: space-between; flex-wrap: wrap;">
-              <div class="inline-btns" style="flex-wrap: wrap;">
-                <button id="repairPdfClearBtn" type="button" class="btn btn-ghost" disabled>Bersihkan</button>
-              </div>
-              <div class="inline-btns" style="flex-wrap: wrap;">
-                <button id="repairPdfRunBtn" type="button" class="btn btn-primary" disabled>🛠️ Perbaiki &amp; Normalisasi</button>
-                <button id="repairPdfZipBtn" type="button" class="btn btn-secondary" disabled>📦 Unduh Semua (.ZIP)</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <!-- 21. ZIP PACKER & BATCH FILE RENAME -->
         <section id="panel-zip-batch" class="tool-panel">
           <div class="panel-header">
@@ -3561,10 +3513,10 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script defer src="/static/preview.js?v=7.1.0"></script>
-  <script defer src="/static/app.js?v=7.1.0"></script>
-  <script defer src="/static/study_tools.js?v=7.1.0"></script>
-  <script defer src="/static/extra_tools.js?v=7.1.0"></script>
-  <script defer src="/static/plus_tools.js?v=7.1.0"></script>
+  <script defer src="/static/preview.js?v=7.2.0"></script>
+  <script defer src="/static/app.js?v=7.2.0"></script>
+  <script defer src="/static/study_tools.js?v=7.2.0"></script>
+  <script defer src="/static/extra_tools.js?v=7.2.0"></script>
+  <script defer src="/static/plus_tools.js?v=7.2.0"></script>
 </body>
 </html>

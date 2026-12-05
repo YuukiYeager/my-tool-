@@ -40,7 +40,6 @@ const TOOL_TITLES = {
   "latex-maker": "Rumus Matematika / LaTeX",
   attendance: "Tracker Absensi UAS",
   "budget-split": "Budget & Split Bill",
-  "pdf-repair": "Perbaiki & Normalisasi PDF",
 };
 
 const TOOL_HUBS = {
@@ -52,7 +51,6 @@ const TOOL_HUBS = {
     { tool: "pdf-sign", label: "✍️ TTD & Nomor" },
     { tool: "pdf-annotate", label: "🖍️ Coret & Stabilo" },
     { tool: "pdf-security", label: "🔒 Kunci & Buka" },
-    { tool: "pdf-repair", label: "🛠️ Perbaiki & Normalisasi" },
     { tool: "pdf-extract", label: "📄 Ekstrak" },
   ],
   "pdf-ai-ocr": [
@@ -763,6 +761,7 @@ function applyToolUi(toolId, subTab = null, options = {}) {
   saveLastRoute(toolId, resolvedSub);
   syncAllClearButtons(panel || document);
   syncBottomNav();
+  window.dispatchEvent(new CustomEvent("mytool:panel-change", { detail: { toolId, subTab: resolvedSub } }));
   window.dispatchEvent(new Event("scroll"));
   if (options.scrollTop) {
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -966,7 +965,7 @@ function initNavigation() {
 
     $("#toolCountLabel").textContent = q
       ? `${visible} Hub ditemukan`
-      : `${visible} Hub • 47 fitur siap pakai`;
+      : `${visible} Hub • 46 fitur siap pakai`;
     syncClearButtonFor(e.target);
   });
 
@@ -1386,7 +1385,6 @@ const ZONE_PREVIEW_OPTS = {
   orgPdfDropzone: { tray: false },
   zipBatchDropzone: { tray: false },
   annPdfDropzone: { tray: false },
-  repairPdfDropzone: { tray: false },
   // Single-file tools: tray shows only the file that will actually be used
   compressDropzone: { single: true },
   splitDropzone: { single: true },
