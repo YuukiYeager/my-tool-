@@ -2098,6 +2098,7 @@ body.modal-open {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  pointer-events: none;
 }
 
 .toast {
@@ -3362,5 +3363,437 @@ body.sidebar-open .scroll-top-btn {
   .note-body-input,
   .notes-preview {
     min-height: 220px;
+  }
+}
+
+
+/* ==================== FAVORITES, ALL-IN-ONE SYNC & NEW STUDY TOOLS ==================== */
+.sidebar-sync-btn {
+  width: 100%;
+  margin-bottom: 10px;
+  justify-content: center;
+}
+
+.fav-section {
+  margin-bottom: 22px;
+}
+
+.tool-card {
+  position: relative;
+}
+
+.fav-star-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, transform 0.12s, background 0.15s;
+}
+
+.fav-star-btn:hover {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.fav-star-btn.pinned {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: var(--warning);
+}
+
+.fav-star-btn:active {
+  transform: scale(0.9);
+}
+
+/* PDF Organize & Document Scanner Page Grid */
+.org-toolbar,
+.scan-options-row,
+.ol-options-row,
+.tr-controls-bar,
+.fc-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.scan-source-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scan-source-row #scanClearBtn {
+  grid-column: 1 / -1;
+}
+
+.org-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.org-page-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.org-thumb-box {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: #fff;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+}
+
+.org-thumb-box img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform 0.2s ease;
+}
+
+.org-page-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.org-page-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+}
+
+/* Flashcards & Quiz */
+.fc-deck-picker {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.fc-mode-seg {
+  width: auto;
+}
+
+.fc-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  min-width: 0;
+}
+
+.fc-box h4 {
+  font-size: 0.95rem;
+  margin-bottom: 6px;
+}
+
+.fc-study-stage {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.fc-study-stage > .section-head {
+  width: 100%;
+  max-width: 620px;
+}
+
+.fc-flip-card {
+  width: 100%;
+  max-width: 620px;
+  min-height: 230px;
+  padding: 24px 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  box-shadow: var(--shadow);
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.fc-flip-card:hover {
+  border-color: var(--primary);
+}
+
+.fc-flip-card.flipped {
+  border-color: var(--success);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.fc-side-tag {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.fc-card-text {
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fc-study-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 620px;
+}
+
+.fc-quiz-stage {
+  margin-top: 16px;
+  max-width: 660px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.fc-quiz-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fc-choice-btn {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.fc-choice-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+
+.fc-choice-btn.correct {
+  border-color: var(--success);
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.fc-choice-btn.wrong {
+  border-color: var(--danger);
+  background: rgba(244, 63, 94, 0.14);
+}
+
+/* Weekly Class Schedule */
+.sched-now-card {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(6, 182, 212, 0.1));
+  border-color: var(--border-strong);
+}
+
+.sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sched-day-heading {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+.sched-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+}
+
+.sched-item.accent-emerald { border-left-color: #10b981; }
+.sched-item.accent-amber { border-left-color: #f59e0b; }
+.sched-item.accent-rose { border-left-color: #f43f5e; }
+.sched-item.accent-cyan { border-left-color: #06b6d4; }
+
+.sched-item-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sched-time-pill {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+/* Outline Maker */
+.ol-block {
+  margin-bottom: 14px;
+}
+
+.ol-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ol-sec-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 13px;
+}
+
+.ol-sec-card h4 {
+  font-size: 0.92rem;
+  margin-bottom: 8px;
+}
+
+.ol-sec-card ul {
+  padding-left: 18px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scholar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.scholar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.8rem;
+  text-decoration: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.scholar-pill:hover {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+
+/* All-in-One Sync Modal Summary Grid */
+.sync-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sync-stat {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 720px) {
+  .org-page-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .fc-mode-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .notes-mode-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fc-mode-seg .seg-btn {
+    padding: 8px 4px;
+    font-size: 0.78rem;
+    text-align: center;
+  }
+
+  .fc-study-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fc-study-controls .btn {
+    width: 100%;
+  }
+
+  #syncModalTitle {
+    font-size: clamp(0.98rem, 4vw, 1.12rem);
+    line-height: 1.3;
   }
 }

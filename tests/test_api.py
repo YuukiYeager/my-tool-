@@ -740,3 +740,77 @@ def test_image_convert_single_formats_and_batch_zip() -> None:
         data={"target_format": "exe"},
     )
     assert bad.status_code == 400
+
+
+def test_pdf_organize_reorder_rotate_and_delete() -> None:
+    import json
+
+    pdf_bytes = _make_blank_pdf(num_pages=4)
+    # Keep page 3 rotated 90 deg, then page 1 rotated 180 deg (deleting pages 2 & 4)
+    plan = [{"page": 3, "rotate": 90}, {"page": 1, "rotate": 180}]
+    res = _request(
+        "POST",
+        "/api/pdf/organize",
+        files=[("file", ("materi.pdf", pdf_bytes, "application/pdf"))],
+        data={"plan_json": json.dumps(plan)},
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers["x-page-count"] == "2"
+    reader = PdfReader(io.BytesIO(res.content))
+    assert len(reader.pages) == 2
+    assert reader.pages[0].rotation == 90
+    assert reader.pages[1].rotation == 180
+
+    bad = _request(
+        "POST",
+        "/api/pdf/organize",
+        files=[("file", ("materi.pdf", pdf_bytes, "application/pdf"))],
+        data={"plan_json": "[]"},
+    )
+    assert bad.status_code == 400
+
+
+def test_study_flashcards_translate_and_outline_builtin() -> None:
+    material = (
+        "Fotosintesis adalah proses tumbuhan mengubah energi cahaya matahari menjadi energi kimia glukosa. "
+        "Klorofil merupakan pigmen hijau pada daun yang menyerap cahaya matahari. "
+        "Mitokondria: organel sel yang berfungsi menghasilkan energi ATP melalui respirasi seluler. "
+        "Osmosis adalah perpindahan molekul pelarut melalui membran semipermeabel dari konsentrasi rendah ke tinggi."
+    )
+    fc = _request(
+        "POST",
+        "/api/study/flashcards",
+        json={"text": material, "count": 4, "use_gemini": False},
+    )
+    assert fc.status_code == 200, fc.text
+    fc_data = fc.json()
+    assert fc_data["engine"] == "builtin"
+    assert len(fc_data["cards"]) >= 3
+    for card in fc_data["cards"]:
+        assert card["front"] and card["back"]
+        assert len(card["choices"]) == 4
+        assert 0 <= card["answer_index"] < 4
+
+    tr = _request(
+        "POST",
+        "/api/study/translate",
+        json={"text": "Pendahuluan dan metodologi penelitian untuk mahasiswa.", "target_lang": "en", "style": "academic", "use_gemini": False},
+    )
+    assert tr.status_code == 200, tr.text
+    tr_data = tr.json()
+    assert tr_data["target_lang"] == "en"
+    assert "introduction" in tr_data["translated_text"].lower()
+    assert "research methodology" in tr_data["translated_text"].lower()
+
+    ol = _request(
+        "POST",
+        "/api/study/outline",
+        json={"topic": "Penerapan Kecerdasan Buatan dalam Pendidikan Tinggi", "doc_type": "skripsi", "use_gemini": False},
+    )
+    assert ol.status_code == 200, ol.text
+    ol_data = ol.json()
+    assert ol_data["doc_type"] == "skripsi"
+    assert len(ol_data["title_suggestions"]) == 3
+    assert len(ol_data["sections"]) >= 5
+    assert len(ol_data["scholar_queries"]) >= 3
+    assert "# Kerangka" in ol_data["markdown"]

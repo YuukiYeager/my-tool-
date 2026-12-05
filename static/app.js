@@ -5,6 +5,8 @@ const TOOL_TITLES = {
   "pdf-merge": "Gabung PDF",
   "pdf-compress": "Kompres PDF",
   "pdf-split": "Pisah PDF & Foto ke PDF",
+  "pdf-organize": "Edit Halaman PDF",
+  "doc-scanner": "Scan Dokumen ke PDF",
   "pdf-extract": "Ekstrak Teks & Gambar PDF",
   "image-ocr": "Ambil Teks dari Gambar (OCR)",
   "media-downloader": "Download Video & Story",
@@ -13,11 +15,15 @@ const TOOL_TITLES = {
   "image-convert": "Ubah Format Gambar",
   "qr-generator": "QR Code Generator",
   notes: "Catatan & Notes",
+  flashcards: "Flashcard & Kuis",
+  schedule: "Jadwal Kuliah",
   "lecture-recorder": "Rekam & Transkrip Kuliah",
   citation: "Sitasi & Daftar Pustaka",
   gpa: "Kalkulator IPS & IPK",
   pomodoro: "Pomodoro & Tugas Kuliah",
   "text-tools": "Penghitung Kata & Teks",
+  translator: "Penerjemah Akademik",
+  "outline-maker": "Kerangka Makalah & PPT",
   "writing-studio": "Ringkas, Parafrase & Cek AI",
 };
 
@@ -685,6 +691,7 @@ let ocrCameraCleanup = null;
 function closeAllModalsUi() {
   $("#geminiModalBackdrop")?.classList.add("hidden");
   $("#mobileModalBackdrop")?.classList.add("hidden");
+  $("#syncModalBackdrop")?.classList.add("hidden");
   if (!$("#ocrCamModalBackdrop")?.classList.contains("hidden")) {
     $("#ocrCamModalBackdrop")?.classList.add("hidden");
     ocrCameraCleanup?.();
@@ -700,6 +707,7 @@ function closeModalWithHistory(backdropEl) {
   const anyVisible =
     !$("#geminiModalBackdrop")?.classList.contains("hidden") ||
     !$("#mobileModalBackdrop")?.classList.contains("hidden") ||
+    !$("#syncModalBackdrop")?.classList.contains("hidden") ||
     !$("#ocrCamModalBackdrop")?.classList.contains("hidden") ||
     ($("#filePreviewBackdrop") && !$("#filePreviewBackdrop").classList.contains("hidden"));
   if (!anyVisible) document.body.classList.remove("modal-open");
@@ -1169,6 +1177,7 @@ const ZONE_PREVIEW_OPTS = {
   imgCompDropzone: { tray: false },
   imgConvDropzone: { tray: false },
   ocrDropzone: { tray: false },
+  orgPdfDropzone: { tray: false },
   // Single-file tools: tray shows only the file that will actually be used
   compressDropzone: { single: true },
   splitDropzone: { single: true },
@@ -2535,6 +2544,11 @@ function initImageOcr() {
   $("#ocrSendToNotesBtn")?.addEventListener("click", () => {
     if (!outputArea.value.trim()) return;
     window.createSmartNote?.(`Hasil Scan OCR (${new Date().toLocaleDateString("id-ID")})`, outputArea.value, "Kuliah");
+  });
+
+  $("#ocrSendToTransBtn")?.addEventListener("click", () => {
+    if (!outputArea.value.trim()) return;
+    window.openAcademicTranslator?.(outputArea.value);
   });
 
   $("#ocrSendToTextBtn").addEventListener("click", () => {
@@ -4666,6 +4680,16 @@ function initNotesTool() {
     showToast("Catatan dikirim ke Parafrase Teks!", "success");
   });
 
+  $("#noteSendFlashBtn")?.addEventListener("click", () => {
+    if (!bodyEl.value.trim()) return showToast("Catatan masih kosong.", "error");
+    window.openFlashcardsWithText?.(titleEl.value.trim(), bodyEl.value);
+  });
+
+  $("#noteSendTransBtn")?.addEventListener("click", () => {
+    if (!bodyEl.value.trim()) return showToast("Catatan masih kosong.", "error");
+    window.openAcademicTranslator?.(bodyEl.value);
+  });
+
   $("#noteCopyBtn").addEventListener("click", () => {
     const out = `${titleEl.value.trim() ? titleEl.value.trim() + "\n\n" : ""}${bodyEl.value}`;
     if (!out.trim()) return;
@@ -4811,6 +4835,13 @@ function initTextTools() {
           return;
         }
         window.createSmartNote?.(`Catatan Teks (${new Date().toLocaleDateString("id-ID")})`, val, "Kuliah");
+        return;
+      } else if (op === "send-translate") {
+        if (!val.trim()) {
+          showToast("Masukkan teks terlebih dahulu.", "error");
+          return;
+        }
+        window.openAcademicTranslator?.(val);
         return;
       } else if (op === "send-summarize" || op === "send-paraphrase" || op === "send-aicheck") {
         if (!val.trim()) {

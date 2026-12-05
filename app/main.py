@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
 import shutil
 import socket
@@ -44,10 +45,16 @@ from app.services.pdf_service import (
     extract_pdf_text,
     images_to_pdf,
     merge_pdfs,
+    organize_pdf,
     split_pdf,
 )
 from app.services.photo_service import download_photos_zip, fetch_single_photo, inspect_photos
 from app.services.slang_bank import detect_language_info
+from app.services.study_service import (
+    generate_academic_outline,
+    generate_flashcards,
+    translate_academic_text,
+)
 from app.services.transcribe_service import compress_audio_file, transcribe_audio_file
 from app.services.writing_service import detect_ai_text, paraphrase_text, summarize_text
 
@@ -253,6 +260,31 @@ async def api_pdf_split(
         headers={
             "Content-Disposition": _content_disposition(f"{stem}-pages.pdf"),
             "X-Extracted-Pages": str(extracted_count),
+        },
+    )
+
+
+@app.post("/api/pdf/organize")
+async def api_pdf_organize(
+    file: UploadFile = File(...),
+    plan_json: str = Form(...),
+) -> Response:
+    content = await file.read()
+    try:
+        plan = json.loads(plan_json)
+        if not isinstance(plan, list):
+            raise ValueError("Format daftar halaman harus berupa JSON array.")
+        result, page_count = await run_in_threadpool(organize_pdf, content, plan)
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    stem = Path(file.filename or "document.pdf").stem
+    return Response(
+        content=result,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _content_disposition(f"{stem}-edited.pdf"),
+            "X-Page-Count": str(page_count),
         },
     )
 
@@ -723,6 +755,76 @@ def api_writing_paraphrase(req: ParaphraseRequest) -> dict:
             strength=req.strength,
             language=req.language,
             variation=req.variation,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class FlashcardRequest(BaseModel):
+    text: str = Field(..., min_length=20)
+    count: int = Field(default=6, ge=2, le=15)
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None)
+    gemini_tier: str = Field(default="fast")
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+    target_lang: str = Field(default="en")
+    style: str = Field(default="academic")
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None)
+    gemini_tier: str = Field(default="fast")
+
+
+class OutlineRequest(BaseModel):
+    topic: str = Field(..., min_length=4)
+    doc_type: str = Field(default="makalah")
+    detail_level: str = Field(default="lengkap")
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None)
+    gemini_tier: str = Field(default="fast")
+
+
+@app.post("/api/study/flashcards")
+def api_study_flashcards(req: FlashcardRequest) -> dict:
+    try:
+        return generate_flashcards(
+            text=req.text,
+            count=req.count,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/study/translate")
+def api_study_translate(req: TranslateRequest) -> dict:
+    try:
+        return translate_academic_text(
+            text=req.text,
+            target_lang=req.target_lang,
+            style=req.style,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/study/outline")
+def api_study_outline(req: OutlineRequest) -> dict:
+    try:
+        return generate_academic_outline(
+            topic=req.topic,
+            doc_type=req.doc_type,
+            detail_level=req.detail_level,
             use_gemini=req.use_gemini,
             gemini_api_key=req.gemini_api_key,
             gemini_tier=req.gemini_tier,

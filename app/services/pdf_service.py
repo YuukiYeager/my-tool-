@@ -181,6 +181,49 @@ def split_pdf(pdf_bytes: bytes, page_ranges: str) -> tuple[bytes, int]:
     return output.getvalue(), len(indices)
 
 
+def organize_pdf(pdf_bytes: bytes, operations: list[dict]) -> tuple[bytes, int]:
+    """Reorder, rotate (90/180/270), and/or remove pages of a PDF according to operations list.
+
+    Each operation is `{"page": <1-based page number>, "rotate": <0|90|180|270>}`.
+    """
+    if not operations:
+        raise ValueError("Minimal sisakan 1 halaman pada PDF.")
+
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        if reader.is_encrypted:
+            raise ValueError("File PDF terkunci password.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    total_pages = len(reader.pages)
+    if total_pages == 0:
+        raise ValueError("File PDF tidak memiliki halaman.")
+
+    writer = PdfWriter()
+    for op in operations:
+        try:
+            page_num = int(op.get("page", 0))
+            rot = int(op.get("rotate", 0)) % 360
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Format instruksi halaman PDF tidak valid.") from exc
+
+        if page_num < 1 or page_num > total_pages:
+            raise ValueError(f"Nomor halaman {page_num} di luar batas (total {total_pages} halaman).")
+        if rot not in (0, 90, 180, 270):
+            rot = (round(rot / 90) * 90) % 360
+
+        added = writer.add_page(reader.pages[page_num - 1])
+        if rot:
+            added.rotate(rot)
+
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue(), len(operations)
+
+
 def images_to_pdf(files: Iterable[tuple[str, bytes]], page_size: str = "fit") -> bytes:
     """Convert one or more images (JPG/PNG/WebP/BMP) into a single PDF."""
     file_list = list(files)

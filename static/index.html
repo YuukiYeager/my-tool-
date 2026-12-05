@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=3.4.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=4.0.1" />
 </head>
 <body>
   <div class="app-shell">
@@ -47,6 +47,12 @@
           </button>
           <button class="nav-item" data-tool="pdf-split">
             <span class="nav-icon">✂️</span><span>Pisah PDF &amp; Foto ke PDF</span>
+          </button>
+          <button class="nav-item" data-tool="pdf-organize">
+            <span class="nav-icon">🧩</span><span>Edit Halaman PDF</span>
+          </button>
+          <button class="nav-item" data-tool="doc-scanner">
+            <span class="nav-icon">📷</span><span>Scan Dokumen ke PDF</span>
           </button>
           <button class="nav-item" data-tool="pdf-extract">
             <span class="nav-icon">📄</span><span>Ekstrak Teks &amp; Gambar PDF</span>
@@ -89,12 +95,24 @@
           <button class="nav-item" data-tool="text-tools">
             <span class="nav-icon">✍️</span><span>Penghitung Kata &amp; Teks</span>
           </button>
+          <button class="nav-item" data-tool="translator">
+            <span class="nav-icon">🌐</span><span>Penerjemah Akademik</span>
+          </button>
+          <button class="nav-item" data-tool="outline-maker">
+            <span class="nav-icon">📐</span><span>Kerangka Makalah &amp; PPT</span>
+          </button>
         </div>
 
         <div class="nav-group">
           <div class="nav-label">Produktivitas Kuliah</div>
           <button class="nav-item" data-tool="notes">
             <span class="nav-icon">🗒️</span><span>Catatan &amp; Notes</span>
+          </button>
+          <button class="nav-item" data-tool="flashcards">
+            <span class="nav-icon">🃏</span><span>Flashcard &amp; Kuis</span>
+          </button>
+          <button class="nav-item" data-tool="schedule">
+            <span class="nav-icon">📅</span><span>Jadwal Kuliah</span>
           </button>
           <button class="nav-item" data-tool="lecture-recorder">
             <span class="nav-icon">🎙️</span><span>Rekam &amp; Transkrip Kuliah</span>
@@ -112,6 +130,7 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button id="openSyncModalBtn" type="button" class="btn btn-secondary btn-sm sidebar-sync-btn">💾 Backup &amp; Sinkron Data</button>
         <div id="serverStatusBadge" class="status-pill">
           <span class="dot"></span>
           <span>Memeriksa server...</span>
@@ -160,9 +179,20 @@
             </div>
           </div>
 
+          <div id="favToolsSection" class="fav-section hidden">
+            <div class="section-head">
+              <h3>⭐ Alat Favorit</h3>
+              <span class="muted tiny">Ketuk bintang pada kartu mana saja untuk pin/lepas</span>
+            </div>
+            <div id="favToolsGrid" class="tool-grid"></div>
+          </div>
+
           <div class="section-head">
             <h3>Pilih Utilitas</h3>
-            <span id="toolCountLabel" class="muted">18 alat siap pakai</span>
+            <div class="inline-btns">
+              <button id="dashSyncBtn" type="button" class="mini-btn" title="Ekspor atau impor semua data HP ↔ PC">💾 Backup Data</button>
+              <span id="toolCountLabel" class="muted">25 alat siap pakai</span>
+            </div>
           </div>
 
           <div id="dashboardGrid" class="tool-grid">
@@ -195,6 +225,16 @@
               <div class="tool-card-icon accent-cyan">✂️</div>
               <h4>Pisah PDF &amp; Foto ke PDF</h4>
               <p>Ambil halaman tertentu dari jurnal/ebook atau ubah foto catatan jadi satu PDF A4.</p>
+            </article>
+            <article class="tool-card" data-jump="pdf-organize" data-keywords="edit halaman pdf putar rotate hapus delete geser urut reorder page">
+              <div class="tool-card-icon accent-indigo">🧩</div>
+              <h4>Edit Halaman PDF</h4>
+              <p>Putar halaman PDF miring (90°/180°), hapus halaman kosong, dan atur ulang urutan halaman.</p>
+            </article>
+            <article class="tool-card" data-jump="doc-scanner" data-keywords="scan camscanner dokumen kamera foto pdf hitam putih tajam catatan kertas">
+              <div class="tool-card-icon accent-emerald">📷</div>
+              <h4>Scan Dokumen ke PDF</h4>
+              <p>Foto beberapa lembar catatan via kamera HP, rapikan kontras ala scan, lalu gabung jadi 1 PDF.</p>
             </article>
             <article class="tool-card" data-jump="pdf-extract" data-keywords="pdf extract teks text gambar images zip salin jurnal makalah">
               <div class="tool-card-icon accent-blue">📄</div>
@@ -235,6 +275,26 @@
               <div class="tool-card-icon accent-amber">🗒️</div>
               <h4>Catatan &amp; Notes</h4>
               <p>Tulis catatan kuliah, checklist to-do interaktif, pin warna, cari instan, ekspor .MD/.TXT &amp; backup JSON.</p>
+            </article>
+            <article class="tool-card" data-jump="flashcards" data-keywords="flashcard kuis quiz hafalan ujian uts uas latihan soal belajar flip card">
+              <div class="tool-card-icon accent-purple">🃏</div>
+              <h4>Flashcard &amp; Kuis Latihan</h4>
+              <p>Ubah materi Notes atau teks jadi kartu hafalan interaktif &amp; soal pilihan ganda untuk persiapan ujian.</p>
+            </article>
+            <article class="tool-card" data-jump="schedule" data-keywords="jadwal kuliah kelas mingguan senin selasa rabu kamis jumat sabtu kalender ics google calendar">
+              <div class="tool-card-icon accent-blue">📅</div>
+              <h4>Jadwal Kuliah &amp; Kalender</h4>
+              <p>Atur jadwal kuliah mingguan, pantau kelas berikutnya hari ini, &amp; ekspor langsung ke kalender HP (.ics).</p>
+            </article>
+            <article class="tool-card" data-jump="translator" data-keywords="terjemah translate penerjemah akademik inggris indonesia arab kamus bahasa">
+              <div class="tool-card-icon accent-cyan">🌐</div>
+              <h4>Penerjemah Akademik</h4>
+              <p>Terjemahkan teks Indonesia ↔ Inggris ↔ Arab dengan gaya akademik/natural dan deteksi bahasa otomatis.</p>
+            </article>
+            <article class="tool-card" data-jump="outline-maker" data-keywords="kerangka outline makalah skripsi proposal presentasi ppt slide kata kunci jurnal google scholar">
+              <div class="tool-card-icon accent-rose">📐</div>
+              <h4>Kerangka Makalah &amp; PPT</h4>
+              <p>Susun struktur bab makalah, skripsi, atau slide presentasi + rekomendasi judul &amp; kata kunci Google Scholar.</p>
             </article>
             <article class="tool-card" data-jump="lecture-recorder" data-keywords="rekam dosen kuliah suara audio transkrip speech to text catatan kelas stt mic kompres audio perkecil mp3 m4a wav">
               <div class="tool-card-icon accent-rose">🎙️</div>
@@ -540,6 +600,7 @@
                   <button type="button" class="btn btn-ghost btn-sm ocr-dir-btn" data-ocr-dir="rtl">RTL (Kanan→Kiri)</button>
                   <button id="ocrFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
                   <button id="ocrSendToNotesBtn" type="button" class="btn btn-secondary btn-sm">🗒️ Simpan ke Notes</button>
+                  <button id="ocrSendToTransBtn" type="button" class="btn btn-secondary btn-sm">🌐 Terjemahkan</button>
                   <button id="ocrSendToTextBtn" type="button" class="btn btn-ghost btn-sm">✍️ Alat Teks</button>
                   <button id="ocrDownloadTxtBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .TXT</button>
                   <button id="ocrCopyBtn" type="button" class="btn btn-primary btn-sm">📋 Salin Teks</button>
@@ -1280,6 +1341,8 @@
                 <button id="noteFixArabicBtn" type="button" class="btn btn-secondary btn-sm">✨ Rapikan Arab</button>
                 <button id="noteSendSumBtn" type="button" class="btn btn-secondary btn-sm">📝 Ringkas</button>
                 <button id="noteSendParaBtn" type="button" class="btn btn-secondary btn-sm">🔄 Parafrase</button>
+                <button id="noteSendFlashBtn" type="button" class="btn btn-secondary btn-sm">🃏 Flashcard</button>
+                <button id="noteSendTransBtn" type="button" class="btn btn-secondary btn-sm">🌐 Terjemahkan</button>
               </div>
 
               <textarea id="noteBodyInput" rows="13" dir="auto" class="input text-area-lg bidi-text note-body-input" placeholder="Tulis catatan kuliah, checklist (- [ ] tugas), rumus, atau ide penting di sini...&#10;&#10;Tips: Gunakan tombol ☑️ Checklist lalu buka tab 👁️ Pratinjau untuk mencentang daftar tugas langsung!"></textarea>
@@ -1340,6 +1403,7 @@
               <button class="btn btn-secondary btn-sm" data-text-op="upper">UPPERCASE</button>
               <button class="btn btn-secondary btn-sm" data-text-op="lower">lowercase</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-notes">🗒️ Simpan ke Notes</button>
+              <button class="btn btn-secondary btn-sm" data-text-op="send-translate">🌐 Terjemahkan</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-summarize">📝 Ringkas</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-paraphrase">🔄 Parafrase</button>
               <button class="btn btn-secondary btn-sm" data-text-op="send-aicheck">🕵️ Cek AI</button>
@@ -1634,6 +1698,407 @@
             </div>
           </div>
         </section>
+
+        <!-- 13. PDF ORGANIZE (ROTATE / REORDER / DELETE PAGES) -->
+        <section id="panel-pdf-organize" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🧩 Edit Halaman PDF (Putar, Hapus &amp; Urutkan)</h2>
+              <p class="muted">Putar halaman PDF yang miring (90°/180°), hapus halaman tidak perlu, atau tukar urutan halaman secara visual.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div id="orgPdfDropzone" class="dropzone" tabindex="0">
+              <input id="orgPdfFileInput" type="file" accept="application/pdf,.pdf" hidden />
+              <div class="dropzone-icon">🧩</div>
+              <div class="dropzone-title">Klik atau seret 1 file PDF ke sini</div>
+              <div id="orgPdfLabel" class="dropzone-sub">Pratinjau tiap halaman akan muncul langsung di browser</div>
+            </div>
+
+            <div id="orgToolbar" class="org-toolbar hidden">
+              <span id="orgPageSummary" class="muted small">0 halaman</span>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="orgRotateAllBtn" type="button" class="btn btn-secondary btn-sm">↻ Putar Semua 90°</button>
+                <button id="orgResetBtn" type="button" class="btn btn-secondary btn-sm">↺ Reset Urutan</button>
+                <button id="orgClearBtn" type="button" class="btn btn-ghost btn-sm">✕ Ganti PDF</button>
+              </div>
+            </div>
+
+            <div id="orgPageGrid" class="org-page-grid hidden"></div>
+
+            <div class="action-bar">
+              <button id="orgSubmitBtn" type="button" class="btn btn-primary" disabled>💾 Simpan &amp; Unduh PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 14. DOCUMENT SCANNER TO PDF (CAMSCANNER STYLE) -->
+        <section id="panel-doc-scanner" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📷 Scan Dokumen ke PDF</h2>
+              <p class="muted">Foto beberapa lembar catatan atau dokumen lewat kamera HP, rapikan kontrasnya otomatis, lalu gabung jadi 1 file PDF siap kirim.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <input id="scanCameraInput" type="file" accept="image/*" capture="environment" hidden />
+            <input id="scanFileInput" type="file" accept="image/*" multiple hidden />
+
+            <div class="scan-source-row">
+              <button id="scanCamBtn" type="button" class="btn btn-secondary">📷 Ambil Foto Kamera</button>
+              <button id="scanGalleryBtn" type="button" class="btn btn-secondary">🖼️ Pilih dari Galeri</button>
+              <button id="scanClearBtn" type="button" class="btn btn-ghost hidden">✕ Hapus Semua</button>
+            </div>
+
+            <div class="scan-options-row">
+              <div class="form-group" style="margin-top: 0; flex: 1 1 260px;">
+                <label class="field-label">Efek Scan Halaman</label>
+                <div id="scanFilterChips" class="notes-filter-chips" role="radiogroup" aria-label="Filter scan dokumen">
+                  <button type="button" class="chip active" data-scan-filter="magic">✨ Dokumen Tajam</button>
+                  <button type="button" class="chip" data-scan-filter="bw">⬛ Hitam-Putih Scan</button>
+                  <button type="button" class="chip" data-scan-filter="gray">🌫️ Grayscale</button>
+                  <button type="button" class="chip" data-scan-filter="original">🖼️ Warna Asli</button>
+                </div>
+              </div>
+              <div class="form-group" style="margin-top: 0; min-width: 170px;">
+                <label class="field-label" for="scanPageSizeSelect">Ukuran Kertas PDF</label>
+                <select id="scanPageSizeSelect" class="input">
+                  <option value="a4" selected>A4 Standar (Rapi)</option>
+                  <option value="fit">Sesuai Ukuran Foto</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="scanEmptyHint" class="muted small" style="text-align: center; padding: 24px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); margin-top: 12px;">
+              Belum ada halaman di-scan. Ketuk <strong>📷 Ambil Foto Kamera</strong> atau <strong>🖼️ Pilih dari Galeri</strong> untuk menambahkan lembar ke-1.
+            </div>
+
+            <div id="scanPageGrid" class="org-page-grid hidden"></div>
+
+            <div class="action-bar">
+              <button id="scanBuildPdfBtn" type="button" class="btn btn-primary" disabled>📄 Buat &amp; Unduh PDF</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 15. FLASHCARDS & QUIZ STUDIO -->
+        <section id="panel-flashcards" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🃏 Flashcard &amp; Kuis Latihan</h2>
+              <p class="muted">Ubah catatan kuliah menjadi kartu hafalan interaktif &amp; soal pilihan ganda otomatis untuk persiapan UTS/UAS.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="fc-top-bar">
+              <div class="fc-deck-picker">
+                <label class="field-label" for="fcDeckSelect" style="margin-bottom: 4px;">Deck Tersimpan</label>
+                <div class="inline-btns" style="flex-wrap: wrap;">
+                  <select id="fcDeckSelect" class="input" style="flex: 1 1 180px;"></select>
+                  <button id="fcNewDeckBtn" type="button" class="btn btn-secondary btn-sm">+ Deck Baru</button>
+                  <button id="fcDelDeckBtn" type="button" class="btn btn-ghost btn-sm">🗑️ Hapus</button>
+                </div>
+              </div>
+
+              <div class="segmented fc-mode-seg" role="tablist" aria-label="Mode Flashcard">
+                <button type="button" class="seg-btn active" data-fc-tab="create">📚 Buat / Edit</button>
+                <button type="button" class="seg-btn" data-fc-tab="study">🃏 Flip Card</button>
+                <button type="button" class="seg-btn" data-fc-tab="quiz">📝 Kuis</button>
+              </div>
+            </div>
+
+            <!-- Subtab 1: Create / Generate / Manual Cards -->
+            <div id="fcTabCreate" class="fc-tab-pane">
+              <div class="two-col" style="margin-top: 14px;">
+                <div class="fc-box">
+                  <h4>✨ Buat Otomatis dari Materi / Notes</h4>
+                  <div class="form-group">
+                    <label class="field-label" for="fcNoteSelect">Ambil langsung dari Catatan &amp; Notes (opsional)</label>
+                    <select id="fcNoteSelect" class="input">
+                      <option value="">-- Pilih catatan tersimpan --</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="fcSourceArea">Atau tempel materi kuliah</label>
+                    <textarea id="fcSourceArea" rows="6" dir="auto" class="input" placeholder="Tempel definisi, rangkuman bab, atau poin catatan kuliah (minimal 2 kalimat)..."></textarea>
+                  </div>
+                  <div class="inline-btns" style="margin-top: 10px; justify-content: space-between; flex-wrap: wrap;">
+                    <select id="fcCountSelect" class="input" style="width: auto;">
+                      <option value="4">4 kartu</option>
+                      <option value="6" selected>6 kartu</option>
+                      <option value="8">8 kartu</option>
+                      <option value="10">10 kartu</option>
+                    </select>
+                    <button id="fcGenerateBtn" type="button" class="btn btn-primary">✨ Buat Flashcard &amp; Kuis</button>
+                  </div>
+                </div>
+
+                <div class="fc-box">
+                  <h4>➕ Tambah Kartu Manual</h4>
+                  <div class="form-group">
+                    <label class="field-label" for="fcManualFront">Pertanyaan / Istilah (Depan)</label>
+                    <input id="fcManualFront" type="text" class="input" placeholder="Contoh: Apa fungsi mitokondria?" />
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="fcManualBack">Jawaban / Penjelasan (Belakang)</label>
+                    <textarea id="fcManualBack" rows="3" class="input" placeholder="Menghasilkan energi ATP melalui respirasi seluler."></textarea>
+                  </div>
+                  <button id="fcAddManualBtn" type="button" class="btn btn-secondary full" style="margin-top: 10px;">+ Tambah ke Deck Aktif</button>
+                  <div class="section-head" style="margin: 14px 0 6px;">
+                    <span class="small"><strong>Daftar Kartu di Deck</strong></span>
+                    <span id="fcCardCountBadge" class="badge badge-muted">0 kartu</span>
+                  </div>
+                  <div id="fcDeckCardsList" class="file-list compact-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab 2: Interactive Flip Card -->
+            <div id="fcTabStudy" class="fc-tab-pane hidden">
+              <div id="fcStudyEmpty" class="muted small hidden" style="text-align: center; padding: 28px 12px;">
+                Deck ini belum punya kartu. Buat otomatis atau tambah manual di tab <strong>📚 Buat / Edit</strong>.
+              </div>
+              <div id="fcStudyStage" class="fc-study-stage">
+                <div class="section-head" style="margin-bottom: 8px;">
+                  <span id="fcStudyProgress" class="small muted">Kartu 1 / 1</span>
+                  <div class="inline-btns">
+                    <span id="fcMasteredBadge" class="badge badge-success">✓ Hafal: 0</span>
+                    <button id="fcShuffleBtn" type="button" class="mini-btn">🔀 Acak</button>
+                  </div>
+                </div>
+
+                <button id="fcFlipCard" type="button" class="fc-flip-card" aria-label="Ketuk kartu untuk membalik">
+                  <div id="fcCardSideTag" class="fc-side-tag">PERTANYAAN • Ketuk untuk lihat jawaban</div>
+                  <div id="fcCardTopic" class="badge badge-muted" style="margin-bottom: 8px;"></div>
+                  <div id="fcCardText" class="fc-card-text"></div>
+                </button>
+
+                <div class="fc-study-controls">
+                  <button id="fcPrevBtn" type="button" class="btn btn-secondary btn-sm">‹ Sebelumnya</button>
+                  <button id="fcAgainBtn" type="button" class="btn btn-secondary btn-sm">🔁 Ulangi</button>
+                  <button id="fcKnowBtn" type="button" class="btn btn-primary btn-sm">✅ Sudah Hafal</button>
+                  <button id="fcNextBtn" type="button" class="btn btn-secondary btn-sm">Berikutnya ›</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Subtab 3: Interactive Multiple Choice Quiz -->
+            <div id="fcTabQuiz" class="fc-tab-pane hidden">
+              <div id="fcQuizStage" class="fc-quiz-stage"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 16. WEEKLY CLASS SCHEDULE & ICS CALENDAR EXPORT -->
+        <section id="panel-schedule" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📅 Jadwal Kuliah Mingguan &amp; Kalender HP</h2>
+              <p class="muted">Simpan jadwal Senin–Sabtu lengkap dengan ruangan/link kelas, pantau kelas berikutnya, dan ekspor langsung ke Kalender HP (<code>.ics</code>).</p>
+            </div>
+          </div>
+
+          <div id="schedNowBanner" class="card sched-now-card">
+            <div class="muted small">Memeriksa jadwal hari ini...</div>
+          </div>
+
+          <div class="two-col" style="margin-top: 16px;">
+            <div class="card">
+              <h3>➕ Tambah Jadwal Mata Kuliah</h3>
+              <form id="schedForm">
+                <div class="form-group">
+                  <label class="field-label" for="schedCourseInput">Nama Mata Kuliah</label>
+                  <input id="schedCourseInput" type="text" class="input" placeholder="Contoh: Algoritma &amp; Struktur Data" required />
+                </div>
+                <div class="two-col-tight">
+                  <div class="form-group">
+                    <label class="field-label" for="schedDaySelect">Hari</label>
+                    <select id="schedDaySelect" class="input">
+                      <option value="1">Senin</option>
+                      <option value="2">Selasa</option>
+                      <option value="3">Rabu</option>
+                      <option value="4">Kamis</option>
+                      <option value="5">Jumat</option>
+                      <option value="6">Sabtu</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="schedColorSelect">Warna</label>
+                    <select id="schedColorSelect" class="input">
+                      <option value="indigo">Biru Indigo</option>
+                      <option value="emerald">Hijau</option>
+                      <option value="amber">Kuning</option>
+                      <option value="rose">Merah</option>
+                      <option value="cyan">Cyan</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="two-col-tight">
+                  <div class="form-group">
+                    <label class="field-label" for="schedStartInput">Jam Mulai</label>
+                    <input id="schedStartInput" type="time" class="input" value="08:00" required />
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="schedEndInput">Jam Selesai</label>
+                    <input id="schedEndInput" type="time" class="input" value="09:40" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="schedRoomInput">Ruangan / Link Zoom / GMeet</label>
+                  <input id="schedRoomInput" type="text" class="input" placeholder="Contoh: Ruang B204 atau https://meet.google.com/..." />
+                </div>
+                <div class="form-group">
+                  <label class="field-label" for="schedLecturerInput">Dosen (opsional)</label>
+                  <input id="schedLecturerInput" type="text" class="input" placeholder="Contoh: Dr. Ahmad Fauzi" />
+                </div>
+                <div class="action-bar">
+                  <button type="submit" class="btn btn-primary full">+ Simpan ke Jadwal</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="section-head" style="margin-bottom: 10px;">
+                <h3>📋 Daftar Jadwal</h3>
+                <div class="inline-btns">
+                  <button id="schedExportIcsBtn" type="button" class="btn btn-secondary btn-sm">📅 Ekspor .ICS</button>
+                  <button id="schedClearAllBtn" type="button" class="btn btn-ghost btn-sm">Hapus Semua</button>
+                </div>
+              </div>
+
+              <div id="schedDayFilters" class="notes-filter-chips" style="margin-bottom: 12px;">
+                <button type="button" class="chip active" data-sched-day="all">Semua</button>
+                <button type="button" class="chip" data-sched-day="1">Sen</button>
+                <button type="button" class="chip" data-sched-day="2">Sel</button>
+                <button type="button" class="chip" data-sched-day="3">Rab</button>
+                <button type="button" class="chip" data-sched-day="4">Kam</button>
+                <button type="button" class="chip" data-sched-day="5">Jum</button>
+                <button type="button" class="chip" data-sched-day="6">Sab</button>
+              </div>
+
+              <div id="schedList" class="sched-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 17. ACADEMIC TRANSLATOR (ID <-> EN <-> ARAB) -->
+        <section id="panel-translator" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>🌐 Penerjemah Akademik Multi-Bahasa</h2>
+              <p class="muted">Terjemahkan teks Indonesia ↔ Inggris ↔ Arab secara kontekstual sambil mempertahankan istilah ilmiah dan sitasi.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="tr-controls-bar">
+              <span id="trDetectedBadge" class="badge badge-muted">🌐 Sumber: Auto Deteksi</span>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <label class="small muted" for="trTargetSelect">Ke:</label>
+                <select id="trTargetSelect" class="input" style="width: auto; padding: 6px 10px;">
+                  <option value="en" selected>🇬🇧 English (Inggris)</option>
+                  <option value="id">🇮🇩 Bahasa Indonesia</option>
+                  <option value="ar">🇸🇦 العربية (Arab)</option>
+                </select>
+                <select id="trStyleSelect" class="input" style="width: auto; padding: 6px 10px;">
+                  <option value="academic" selected>🎓 Akademik</option>
+                  <option value="natural">💬 Natural</option>
+                  <option value="simple">⚡ Sederhana</option>
+                </select>
+                <button id="trSwapBtn" type="button" class="btn btn-secondary btn-sm">⇄ Tukar</button>
+              </div>
+            </div>
+
+            <div class="two-col" style="margin-top: 12px;">
+              <div>
+                <div class="section-head" style="margin-bottom: 6px;">
+                  <label class="field-label" for="trInputArea" style="margin-bottom: 0;">Teks Asli</label>
+                  <span id="trInputStats" class="muted tiny">0 kata</span>
+                </div>
+                <textarea id="trInputArea" rows="9" dir="auto" class="input text-area-lg bidi-text" placeholder="Ketik atau tempel teks Indonesia, Inggris, atau Arab di sini..."></textarea>
+              </div>
+              <div>
+                <div class="section-head" style="margin-bottom: 6px;">
+                  <label class="field-label" for="trOutputArea" style="margin-bottom: 0;">Hasil Terjemahan</label>
+                  <span id="trEngineBadge" class="badge badge-muted">Siap</span>
+                </div>
+                <textarea id="trOutputArea" rows="9" dir="auto" class="input text-area-lg bidi-text" readonly placeholder="Hasil terjemahan muncul di sini..."></textarea>
+              </div>
+            </div>
+
+            <div id="trNoteBox" class="info-note hidden" style="margin-top: 10px;"></div>
+
+            <div class="action-bar" style="justify-content: space-between; flex-wrap: wrap;">
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="trCopyBtn" type="button" class="btn btn-secondary btn-sm" disabled>📋 Salin</button>
+                <button id="trDownloadBtn" type="button" class="btn btn-secondary btn-sm" disabled>⬇️ .TXT</button>
+                <button id="trToNotesBtn" type="button" class="btn btn-secondary btn-sm" disabled>🗒️ Simpan ke Notes</button>
+              </div>
+              <button id="trRunBtn" type="button" class="btn btn-primary">🌐 Terjemahkan Sekarang</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 18. PAPER / THESIS / PPT OUTLINE & SCHOLAR QUERY MAKER -->
+        <section id="panel-outline-maker" class="tool-panel">
+          <div class="panel-header">
+            <div>
+              <h2>📐 Pembuat Kerangka Makalah, Skripsi &amp; Slide PPT</h2>
+              <p class="muted">Masukkan topik tugas — dapatkan rekomendasi judul, susunan bab/slide terstruktur, serta kata kunci pencarian Google Scholar.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="form-group" style="margin-top: 0;">
+              <label class="field-label" for="olTopicInput">Topik / Judul Awal</label>
+              <input id="olTopicInput" type="text" class="input" placeholder="Contoh: Dampak Penggunaan AI Generatif terhadap Kemandirian Belajar Mahasiswa" />
+            </div>
+
+            <div class="ol-options-row">
+              <div class="form-group" style="margin-top: 0; flex: 1 1 260px;">
+                <label class="field-label">Jenis Dokumen</label>
+                <div id="olTypeChips" class="notes-filter-chips" role="radiogroup" aria-label="Jenis dokumen">
+                  <button type="button" class="chip active" data-ol-type="makalah">📄 Makalah</button>
+                  <button type="button" class="chip" data-ol-type="skripsi">🎓 Proposal / Skripsi</button>
+                  <button type="button" class="chip" data-ol-type="presentasi">📊 Slide PPT</button>
+                  <button type="button" class="chip" data-ol-type="esai">✍️ Esai Kritis</button>
+                </div>
+              </div>
+              <div class="form-group" style="margin-top: 0; min-width: 150px;">
+                <label class="field-label" for="olDetailSelect">Tingkat Detail</label>
+                <select id="olDetailSelect" class="input">
+                  <option value="lengkap" selected>Lengkap</option>
+                  <option value="ringkas">Ringkas</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="action-bar">
+              <button id="olRunBtn" type="button" class="btn btn-primary">📐 Buat Kerangka &amp; Kata Kunci Jurnal</button>
+            </div>
+          </div>
+
+          <div id="olResultWrap" class="card hidden" style="margin-top: 16px;">
+            <div class="section-head" style="margin-bottom: 12px;">
+              <div>
+                <h3 id="olResultTitle" style="margin-bottom: 2px;">Hasil Kerangka</h3>
+                <span id="olEngineBadge" class="badge badge-muted">Siap</span>
+              </div>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="olCopyMdBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
+                <button id="olDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
+                <button id="olToNotesBtn" type="button" class="btn btn-primary btn-sm">🗒️ Kirim ke Notes</button>
+              </div>
+            </div>
+
+            <div id="olTitlesBox" class="ol-block"></div>
+            <div id="olSectionsBox" class="ol-sections-grid"></div>
+            <div id="olScholarBox" class="ol-block"></div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1730,6 +2195,34 @@
     </div>
   </div>
 
+  <!-- All-in-One Backup & Sync Modal (HP <-> PC) -->
+  <div id="syncModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="modal-card">
+      <div class="modal-head" style="margin-bottom: 12px;">
+        <div style="min-width: 0; flex: 1 1 auto;">
+          <h3 id="syncModalTitle" style="margin-bottom: 2px;">💾 Backup &amp; Sinkron Data</h3>
+          <p class="muted tiny">Pindahkan seluruh data MyToolz antara HP &amp; PC lewat 1 file <code>.json</code> tanpa perlu akun.</p>
+        </div>
+        <button id="syncModalCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+
+      <div id="syncSummaryGrid" class="sync-summary-grid"></div>
+
+      <label class="rec-check" style="margin-left: 0; margin-top: 12px;">
+        <input id="syncIncludeKeyCheck" type="checkbox" />
+        <span class="small">Sertakan Gemini API Key browser (opsional — jangan bagikan file backup ke orang lain jika dicentang)</span>
+      </label>
+
+      <div class="gemini-primary-btns" style="margin-top: 14px;">
+        <button id="syncExportAllBtn" type="button" class="btn btn-primary">📤 Ekspor Semua (.JSON)</button>
+        <button id="syncImportAllBtn" type="button" class="btn btn-secondary">📥 Impor Backup</button>
+        <input id="syncImportFileInput" type="file" accept="application/json,.json" hidden />
+      </div>
+
+      <div id="syncResultBox" class="result-banner hidden" style="margin-top: 12px;"></div>
+    </div>
+  </div>
+
   <!-- Mobile bottom navigation (phones only): thumb-friendly, auto-hides when scrolling down -->
   <nav id="mobileBottomNav" class="bottom-nav" aria-label="Navigasi cepat">
     <button type="button" class="bn-item active" data-bn="home"><span class="bn-ico">🏠</span><span>Beranda</span></button>
@@ -1748,7 +2241,8 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/preview.js?v=3.4.0"></script>
-  <script src="/static/app.js?v=3.4.0"></script>
+  <script src="/static/preview.js?v=4.0.1"></script>
+  <script src="/static/app.js?v=4.0.1"></script>
+  <script src="/static/study_tools.js?v=4.0.1"></script>
 </body>
 </html>
