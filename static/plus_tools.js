@@ -1855,6 +1855,514 @@
     });
   }
 
+  /* ==================== 9. WRITING PROOFREADER & .DOCX IMPORT ==================== */
+  function initWritingProofreaderAndDocx() {
+    const docxBtn = q("#writingDocxBtn");
+    const docxInput = q("#writingDocxInput");
+    const prInput = q("#prInputArea");
+    const prRunBtn = q("#prRunBtn");
+    const prOutput = q("#prOutputArea");
+    const prIssuesEl = q("#prIssuesList");
+    const prSummary = q("#prSummaryText");
+    const prScore = q("#prScoreBadge");
+    const prApplyBtn = q("#prApplyBtn");
+    const prCopyBtn = q("#prCopyBtn");
+    const prToNotesBtn = q("#prToNotesBtn");
+
+    // 1-click Word .DOCX importer into active Writing Studio textarea
+    docxBtn?.addEventListener("click", () => docxInput?.click());
+    docxInput?.addEventListener("change", async () => {
+      const f = docxInput.files?.[0];
+      docxInput.value = "";
+      if (!f) return;
+      docxBtn.disabled = true;
+      docxBtn.textContent = "⏳ Membaca .DOCX...";
+      try {
+        const fd = new FormData();
+        fd.append("file", f);
+        const res = await fetch("/api/docs/extract-docx", { method: "POST", body: fd });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        const activeSub = q("#panel-writing-studio .writing-subpanel.active")?.id || "wtab-summarize";
+        const targetMap = {
+          "wtab-summarize": "#sumInputArea",
+          "wtab-paraphrase": "#paraInputArea",
+          "wtab-ai-check": "#aiInputArea",
+          "wtab-proofread": "#prInputArea",
+        };
+        const target = q(targetMap[activeSub] || "#sumInputArea");
+        if (target) {
+          target.value = data.text || "";
+          target.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        showToast(`Berhasil impor ${f.name} (${data.word_count || 0} kata)!`, "success");
+      } catch (err) {
+        showToast(err.message || "Gagal membaca file .DOCX.", "error");
+      } finally {
+        docxBtn.disabled = false;
+        docxBtn.textContent = "📂 Impor .DOCX";
+      }
+    });
+
+    if (!prInput || !prRunBtn) return;
+
+    q("#prPasteBtn")?.addEventListener("click", async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          prInput.value = txt;
+          prInput.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } catch {
+        showToast("Gunakan Ctrl+V langsung pada kotak teks.", "info");
+      }
+    });
+
+    q("#prSampleBtn")?.addEventListener("click", () => {
+      prInput.value =
+        "hasil analisa praktek lapangan menunjukkan aktifitas mahasiswa  yg sangat tinggi,sehingga resiko kegagalan sistim dlm pembelajaran dpt berkurang secara efektip. terimakasih atas kerjasama yg baik.";
+      prInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    q("#prClearBtn")?.addEventListener("click", () => {
+      prInput.value = "";
+      prOutput.value = "";
+      prIssuesEl.innerHTML = "";
+      prSummary.textContent = "Belum diperiksa — klik tombol di sebelah kiri";
+      prScore.classList.add("hidden");
+      [prApplyBtn, prCopyBtn, prToNotesBtn].forEach((b) => b && (b.disabled = true));
+      prInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    prRunBtn.addEventListener("click", async () => {
+      const txt = prInput.value.trim();
+      if (txt.length < 5) return showToast("Masukkan teks minimal 5 karakter.", "error");
+      prRunBtn.disabled = true;
+      prRunBtn.textContent = "⏳ Memeriksa ejaan & EYD V...";
+      try {
+        const res = await fetch("/api/writing/proofread", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: txt,
+            language: "auto",
+            ...getGeminiPayload(),
+          }),
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        prOutput.value = data.corrected_text || txt;
+        prScore.textContent = `Skor Ejaan: ${data.score ?? 100}/100`;
+        prScore.className = `badge ${(data.score ?? 100) >= 85 ? "badge-success" : "badge-muted"}`;
+        prScore.classList.remove("hidden");
+
+        const eng = data.engine === "gemini" ? `✨ Gemini (${data.model})` : "Kamus EYD V / KBBI Built-in";
+        prSummary.textContent = `${data.summary || ""} • ${eng}`;
+
+        const issues = Array.isArray(data.issues) ? data.issues : [];
+        if (issues.length) {
+          prIssuesEl.innerHTML = issues
+            .map(
+              (it) => `
+              <div class="pr-issue-item">
+                <div class="pr-issue-diff">
+                  <span class="badge badge-muted">${escapeHtml(it.type || "Koreksi")}</span>
+                  <del class="diff-del">${escapeHtml(it.original)}</del>
+                  <span>→</span>
+                  <ins class="diff-add">${escapeHtml(it.suggestion)}</ins>
+                </div>
+                <div class="tiny muted">${escapeHtml(it.reason || "")}</div>
+              </div>`
+            )
+            .join("");
+        } else {
+          prIssuesEl.innerHTML = `<div class="info-note" style="margin:0;">✅ Tidak ditemukan kesalahan ejaan atau tanda baca!</div>`;
+        }
+
+        [prApplyBtn, prCopyBtn, prToNotesBtn].forEach((b) => b && (b.disabled = !prOutput.value.trim()));
+        showToast(issues.length ? `Ditemukan ${issues.length} saran perbaikan!` : "Teks sudah rapi!", "success");
+      } catch (err) {
+        showToast(err.message || "Gagal memeriksa teks.", "error");
+      } finally {
+        prRunBtn.disabled = false;
+        prRunBtn.textContent = "✅ Periksa Typo, EYD V & Grammar";
+      }
+    });
+
+    prApplyBtn?.addEventListener("click", () => {
+      if (!prOutput.value.trim()) return;
+      prInput.value = prOutput.value;
+      prInput.dispatchEvent(new Event("input", { bubbles: true }));
+      showToast("Semua perbaikan diterapkan ke teks asli!", "success");
+    });
+
+    prCopyBtn?.addEventListener("click", () => {
+      if (!prOutput.value.trim()) return;
+      navigator.clipboard.writeText(prOutput.value);
+      showToast("Teks hasil perbaikan disalin!", "success");
+    });
+
+    prToNotesBtn?.addEventListener("click", () => {
+      if (!prOutput.value.trim()) return;
+      window.createSmartNote?.("Hasil Proofreader EYD V", prOutput.value, "Tugas");
+    });
+  }
+
+  /* ==================== 10. TODAY AGENDA WIDGET & BROWSER REMINDERS ==================== */
+  function initTodayAgenda() {
+    const grid = q("#todayAgendaGrid");
+    const dateEl = q("#todayAgendaDate");
+    const notifyBtn = q("#todayNotifyBtn");
+    const openLanBtn = q("#todayOpenLanBtn");
+    if (!grid) return;
+
+    const readJson = (key, fallback) => {
+      try {
+        const v = JSON.parse(localStorage.getItem(key) || "null");
+        return v ?? fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    function renderAgenda() {
+      const now = new Date();
+      const dayIdx = now.getDay(); // 0=Sun, 1=Mon..6=Sat
+      if (dateEl) {
+        dateEl.textContent = new Intl.DateTimeFormat("id-ID", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(now);
+      }
+
+      // 1. Classes Today
+      const sched = readJson("mytool_schedule_v1", []);
+      const todayClasses = (Array.isArray(sched) ? sched : [])
+        .filter((s) => Number(s.day) === dayIdx)
+        .sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")));
+      const classVal = todayClasses.length
+        ? `${todayClasses.length} kelas (${todayClasses[0].course || "Kuliah"})`
+        : "Tidak ada jadwal hari ini";
+      const classSub = todayClasses.length
+        ? `Mulai ${todayClasses[0].start || ""}${todayClasses[0].room ? ` • ${todayClasses[0].room}` : ""}`
+        : "Klik untuk tambah jadwal kuliah";
+
+      // 2. Pending Pomodoro Tasks
+      const tasks = readJson("mytool_tasks", []);
+      const pending = (Array.isArray(tasks) ? tasks : []).filter((t) => !t.done);
+      const taskVal = pending.length ? `${pending.length} tugas belum selesai` : "Semua tugas beres!";
+      const taskSub = pending.length ? pending[0].title || "Buka daftar tugas" : "Klik untuk tambah deadline";
+
+      // 3. Nearest Countdown
+      const cds = readJson("mytool_countdowns_v1", []);
+      const upcoming = (Array.isArray(cds) ? cds : [])
+        .map((c) => ({ ...c, ms: new Date(c.targetIso).getTime() }))
+        .filter((c) => Number.isFinite(c.ms) && c.ms > now.getTime())
+        .sort((a, b) => a.ms - b.ms);
+      let cdVal = "Belum ada target ujian";
+      let cdSub = "Klik untuk tambah UTS/UAS/Sidang";
+      if (upcoming.length) {
+        const dLeft = Math.ceil((upcoming[0].ms - now.getTime()) / 86400000);
+        cdVal = `H-${dLeft} ${upcoming[0].title}`;
+        cdSub = `${upcoming[0].tag || "Target"} • Kesiapan ${upcoming[0].progress || 0}%`;
+      }
+
+      // 4. Attendance Health
+      const atts = readJson("mytool_attendance_v1", []);
+      const risky = (Array.isArray(atts) ? atts : []).filter((c) => {
+        const total = Math.max(1, Number(c.total) || 14);
+        const minPct = Number(c.minPct) || 75;
+        const maxAbs = Math.floor(total * (1 - minPct / 100));
+        return maxAbs - ((Number(c.izin) || 0) + (Number(c.alpa) || 0)) <= 1;
+      });
+      const attVal = !atts.length
+        ? "Belum ada matkul dipantau"
+        : risky.length
+        ? `⚠️ ${risky.length} matkul rawan absen`
+        : `✅ ${atts.length} matkul aman UAS`;
+      const attSub = risky.length ? `Periksa: ${risky[0].name}` : "Klik untuk catat kehadiran";
+
+      const tiles = [
+        { tool: "schedule", head: "📅 Kelas Hari Ini", val: classVal, sub: classSub },
+        { tool: "pomodoro", head: "✅ Tugas Aktif", val: taskVal, sub: taskSub },
+        { tool: "countdown", head: "⏳ Ujian Terdekat", val: cdVal, sub: cdSub },
+        { tool: "attendance", head: "🛡️ Status Absensi", val: attVal, sub: attSub },
+      ];
+
+      grid.innerHTML = tiles
+        .map(
+          (t) => `
+          <button type="button" class="agenda-tile" data-agenda-jump="${t.tool}">
+            <span class="agenda-tile-head">${t.head}</span>
+            <span class="agenda-tile-val">${escapeHtml(t.val)}</span>
+            <span class="agenda-tile-sub">${escapeHtml(t.sub)}</span>
+          </button>`
+        )
+        .join("");
+    }
+
+    grid.addEventListener("click", (e) => {
+      const tile = e.target.closest("[data-agenda-jump]");
+      if (tile) switchTool(tile.dataset.agendaJump);
+    });
+
+    notifyBtn?.addEventListener("click", async () => {
+      if (!("Notification" in window)) {
+        return showToast("Browser ini belum mendukung notifikasi pengingat.", "info");
+      }
+      const perm = await Notification.requestPermission();
+      if (perm === "granted") {
+        localStorage.setItem("mytool_notify_enabled", "1");
+        notifyBtn.textContent = "🔔 Pengingat Aktif";
+        new Notification("MyToolz — Pengingat Kuliah Aktif", {
+          body: "Kamu akan diingatkan saat jadwal kuliah atau deadline semakin dekat!",
+        });
+        showToast("Notifikasi pengingat kuliah aktif!", "success");
+      } else {
+        showToast("Izin notifikasi belum diberikan oleh browser.", "info");
+      }
+    });
+
+    if ("Notification" in window && Notification.permission === "granted" && localStorage.getItem("mytool_notify_enabled") === "1") {
+      if (notifyBtn) notifyBtn.textContent = "🔔 Pengingat Aktif";
+    }
+
+    openLanBtn?.addEventListener("click", () => {
+      q("#mobileAccessBtn")?.click();
+      setTimeout(() => q('#mobileModalBackdrop [data-mob-tab="lan"]')?.click(), 40);
+    });
+
+    // Refresh agenda whenever returning to dashboard
+    window.addEventListener("hashchange", () => {
+      if (getActiveToolId() === "dashboard") renderAgenda();
+    });
+    window.addEventListener("storage", renderAgenda);
+    renderAgenda();
+  }
+
+  /* ==================== 11. LOCAL WIFI TRANSFER & DATA SYNC (HP <-> iPAD <-> PC) ==================== */
+  function initLanTransferAndSync() {
+    const backdrop = q("#mobileModalBackdrop");
+    const tabBtns = qa("#mobileModalBackdrop [data-mob-tab]");
+    const tabQr = q("#mobTabQr");
+    const tabLan = q("#mobTabLan");
+    const pinIn = q("#lanPinInput");
+    const senderIn = q("#lanSenderInput");
+    const textIn = q("#lanTextInput");
+    const sendBtn = q("#lanSendTextBtn");
+    const pushSyncBtn = q("#lanPushSyncBtn");
+    const refreshBtn = q("#lanRefreshBtn");
+    const listEl = q("#lanClipsList");
+    if (!backdrop || !tabLan || !listEl) return;
+
+    const guessDevice = () => {
+      const ua = navigator.userAgent || "";
+      if (/iPad/i.test(ua)) return "iPad";
+      if (/iPhone/i.test(ua)) return "iPhone";
+      if (/Android/i.test(ua)) return "HP Android";
+      return "Laptop / PC";
+    };
+
+    if (pinIn) pinIn.value = localStorage.getItem("mytool_lan_pin") || "1234";
+    if (senderIn) senderIn.value = localStorage.getItem("mytool_lan_sender") || guessDevice();
+
+    const SYNC_KEYS = [
+      "mytool_notes_v1",
+      "mytool_flashcards_v1",
+      "mytool_schedule_v1",
+      "mytool_citations",
+      "mytool_gpa_courses",
+      "mytool_tasks",
+      "mytool_lecture_notes",
+      "mytool_countdowns_v1",
+      "mytool_attendance_v1",
+      "mytool_budget_v1",
+      "mytool_fav_tools_v1",
+    ];
+
+    let cachedItems = [];
+
+    function savePrefs() {
+      try {
+        localStorage.setItem("mytool_lan_pin", (pinIn?.value || "1234").trim() || "1234");
+        localStorage.setItem("mytool_lan_sender", (senderIn?.value || guessDevice()).trim());
+      } catch {
+        /* ignore */
+      }
+    }
+
+    async function fetchClips() {
+      const pin = (pinIn?.value || "1234").trim() || "1234";
+      try {
+        const res = await fetch(`/api/lan/clips?pin=${encodeURIComponent(pin)}`);
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        cachedItems = Array.isArray(data.items) ? data.items : [];
+        if (!cachedItems.length) {
+          listEl.innerHTML = `<div class="muted small" style="padding:10px 0;">Belum ada item pada PIN <strong>${escapeHtml(
+            pin
+          )}</strong>. Kirim teks atau klik <strong>⚡ Kirim Sinkron Data</strong> dari perangkat lain.</div>`;
+          return;
+        }
+        listEl.innerHTML = cachedItems
+          .map((it) => {
+            const isSync = it.kind === "sync";
+            const preview = isSync
+              ? `Paket sinkron data MyToolz (${formatBytes(it.size || it.content.length)})`
+              : it.content.slice(0, 120) + (it.content.length > 120 ? "…" : "");
+            return `
+              <div class="file-row">
+                <div class="file-info">
+                  <div class="file-name">${isSync ? "⚡" : "📋"} ${escapeHtml(it.title)} <span class="badge badge-muted">${escapeHtml(
+              it.sender
+            )}</span></div>
+                  <div class="file-size">${escapeHtml(preview)}</div>
+                </div>
+                <div class="file-actions">
+                  ${
+                    isSync
+                      ? `<button type="button" class="mini-btn" data-lan-apply="${escapeHtml(it.id)}">📥 Terapkan</button>`
+                      : `<button type="button" class="mini-btn" data-lan-copy="${escapeHtml(it.id)}">📋 Salin</button>`
+                  }
+                  <button type="button" class="mini-btn danger" data-lan-del="${escapeHtml(it.id)}">✕</button>
+                </div>
+              </div>`;
+          })
+          .join("");
+      } catch (err) {
+        listEl.innerHTML = `<div class="muted small">${escapeHtml(err.message || "Gagal memuat daftar transfer.")}</div>`;
+      }
+    }
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.mobTab;
+        tabBtns.forEach((b) => b.classList.toggle("active", b === btn));
+        tabQr.classList.toggle("hidden", target !== "qr");
+        tabLan.classList.toggle("hidden", target !== "lan");
+        if (target === "lan") fetchClips();
+      });
+    });
+
+    pinIn?.addEventListener("change", () => {
+      savePrefs();
+      fetchClips();
+    });
+    senderIn?.addEventListener("change", savePrefs);
+    refreshBtn?.addEventListener("click", fetchClips);
+
+    sendBtn?.addEventListener("click", async () => {
+      const content = (textIn?.value || "").trim();
+      if (!content) return showToast("Tulis atau tempel teks terlebih dahulu.", "error");
+      savePrefs();
+      sendBtn.disabled = true;
+      try {
+        const res = await fetch("/api/lan/clips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pin: (pinIn?.value || "1234").trim() || "1234",
+            sender: (senderIn?.value || guessDevice()).trim(),
+            kind: "text",
+            title: content.startsWith("http") ? "Link Cepat" : content.slice(0, 40),
+            content,
+          }),
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        textIn.value = "";
+        await fetchClips();
+        showToast("Teks terkirim! Buka PIN yang sama di HP/iPad/PC lain.", "success");
+      } catch (err) {
+        showToast(err.message || "Gagal mengirim teks.", "error");
+      } finally {
+        sendBtn.disabled = false;
+      }
+    });
+
+    pushSyncBtn?.addEventListener("click", async () => {
+      savePrefs();
+      pushSyncBtn.disabled = true;
+      pushSyncBtn.textContent = "⏳ Mengirim sinkron...";
+      try {
+        const data = {};
+        SYNC_KEYS.forEach((k) => {
+          const raw = localStorage.getItem(k);
+          if (raw !== null) {
+            try {
+              data[k] = JSON.parse(raw);
+            } catch {
+              data[k] = raw;
+            }
+          }
+        });
+        const payload = JSON.stringify({ app: "MyToolz", schema: 1, exported_at: new Date().toISOString(), data });
+        const res = await fetch("/api/lan/clips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pin: (pinIn?.value || "1234").trim() || "1234",
+            sender: (senderIn?.value || guessDevice()).trim(),
+            kind: "sync",
+            title: `Sinkron Data (${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })})`,
+            content: payload,
+          }),
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        await fetchClips();
+        showToast("Data MyToolz dikirim! Klik '📥 Terapkan' di perangkat tujuan.", "success");
+      } catch (err) {
+        showToast(err.message || "Gagal mengirim data sinkron.", "error");
+      } finally {
+        pushSyncBtn.disabled = false;
+        pushSyncBtn.textContent = "⚡ Kirim Sinkron Data";
+      }
+    });
+
+    listEl.addEventListener("click", async (e) => {
+      const copyBtn = e.target.closest("[data-lan-copy]");
+      if (copyBtn) {
+        const it = cachedItems.find((x) => x.id === copyBtn.dataset.lanCopy);
+        if (it) {
+          navigator.clipboard.writeText(it.content);
+          showToast("Teks disalin ke clipboard!", "success");
+        }
+        return;
+      }
+      const applyBtn = e.target.closest("[data-lan-apply]");
+      if (applyBtn) {
+        const it = cachedItems.find((x) => x.id === applyBtn.dataset.lanApply);
+        if (!it) return;
+        try {
+          const parsed = JSON.parse(it.content);
+          const allowed = new Set(SYNC_KEYS);
+          let restored = 0;
+          Object.entries(parsed?.data || {}).forEach(([k, v]) => {
+            if (!allowed.has(k)) return;
+            localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+            restored++;
+          });
+          if (!restored) throw new Error("Paket sinkron tidak memiliki data valid.");
+          localStorage.setItem("mytool_notes_seeded", "1");
+          showToast(`✅ ${restored} kategori data disinkronkan! Memuat ulang...`, "success");
+          setTimeout(() => window.location.reload(), 800);
+        } catch (err) {
+          showToast(err.message || "Gagal menerapkan sinkron.", "error");
+        }
+        return;
+      }
+      const delBtn = e.target.closest("[data-lan-del]");
+      if (delBtn) {
+        const pin = (pinIn?.value || "1234").trim() || "1234";
+        await fetch(`/api/lan/clips/${encodeURIComponent(delBtn.dataset.lanDel)}?pin=${encodeURIComponent(pin)}`, {
+          method: "DELETE",
+        });
+        fetchClips();
+      }
+    });
+  }
+
   /* ==================== LAZY REGISTRATION ==================== */
   document.addEventListener("DOMContentLoaded", () => {
     const reg = window.registerToolInit || ((_id, fn) => fn());
@@ -1868,5 +2376,8 @@
     reg("notes", initNotesTts);
     reg("flashcards", initFlashcardsTts);
     reg("pomodoro", initPomodoroWhiteNoise);
+    reg("writing-studio", initWritingProofreaderAndDocx);
+    initTodayAgenda();
+    initLanTransferAndSync();
   });
 })();

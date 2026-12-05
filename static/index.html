@@ -12,7 +12,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/x-icon" href="/static/mytool.ico" />
   <link rel="apple-touch-icon" href="/static/mytool-icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=6.0.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=7.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -66,7 +66,7 @@
         <div class="nav-group">
           <div class="nav-label">Tulis, Akademik &amp; Data</div>
           <button class="nav-item" data-tool="writing-studio" data-subtab="summarize" data-hub="writing-hub">
-            <span class="nav-icon">📝</span><span>Studio Tulis &amp; AI (6-in-1)</span>
+            <span class="nav-icon">📝</span><span>Studio Tulis &amp; AI (7-in-1)</span>
           </button>
           <button class="nav-item" data-tool="outline-maker" data-hub="academic-hub">
             <span class="nav-icon">📐</span><span>Kerangka, Sitasi &amp; Rumus</span>
@@ -145,14 +145,29 @@
         <section id="panel-dashboard" class="tool-panel active">
           <div class="hero-card">
             <div class="hero-badge">🎓 All-in-One Toolkit Mahasiswa • Ringkas &amp; Super Cepat</div>
-            <h2>41 alat kuliah lengkap, tergabung rapi dalam 16 Hub pintar.</h2>
-            <p>Olah &amp; coret PDF pakai Apple Pencil, bedah jurnal pakai AI, buat grafik &amp; CV ATS, pantau absensi UAS, hingga fokus belajar dengan suara hujan — semuanya cepat, responsif, dan privat.</p>
+            <h2>46 fitur kuliah lengkap, tergabung rapi dalam 16 Hub pintar.</h2>
+            <p>Olah &amp; coret PDF pakai Apple Pencil, bedah jurnal pakai AI, ekspor .PPTX &amp; baca .DOCX, koreksi EYD V, buat grafik &amp; CV ATS, hingga sinkron instan 1-WiFi — cepat, responsif, dan privat.</p>
             <div class="hero-actions">
               <button class="btn btn-secondary" data-jump="pdf-merge">📑 PDF Studio</button>
               <button class="btn btn-secondary" data-jump="pdf-chat">💬 Bedah PDF AI</button>
-              <button class="btn btn-secondary" data-jump="writing-studio" data-subtab="summarize">📝 Studio Tulis AI</button>
+              <button class="btn btn-secondary" data-jump="writing-studio" data-subtab="proofread">✅ Proofreader EYD</button>
               <button class="btn btn-secondary" data-jump="notes">🗒️ Notes &amp; Pencil</button>
             </div>
+          </div>
+
+          <!-- Live Today Agenda Widget (Jadwal + Tugas + Countdown + Absensi) -->
+          <div id="todayAgendaCard" class="today-agenda-card">
+            <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <h3 id="todayAgendaTitle" style="margin-bottom: 2px;">📅 Agenda Hari Ini</h3>
+                <span id="todayAgendaDate" class="muted tiny">Memuat ringkasan kuliah...</span>
+              </div>
+              <div class="inline-btns" style="flex-wrap: wrap;">
+                <button id="todayNotifyBtn" type="button" class="mini-btn" title="Aktifkan notifikasi pengingat kelas & deadline">🔔 Pengingat</button>
+                <button id="todayOpenLanBtn" type="button" class="mini-btn" title="Kirim teks atau sinkron data antar HP/iPad/PC di 1 WiFi">📡 Transfer 1-WiFi</button>
+              </div>
+            </div>
+            <div id="todayAgendaGrid" class="today-agenda-grid"></div>
           </div>
 
           <div id="favToolsSection" class="fav-section hidden">
@@ -167,7 +182,7 @@
             <h3>Pilih Hub Utilitas</h3>
             <div class="inline-btns">
               <button id="dashSyncBtn" type="button" class="mini-btn" title="Ekspor atau impor semua data HP ↔ PC">💾 Backup Data</button>
-              <span id="toolCountLabel" class="muted">16 Hub • 41 fitur siap pakai</span>
+              <span id="toolCountLabel" class="muted">16 Hub • 46 fitur siap pakai</span>
             </div>
           </div>
 
@@ -193,13 +208,13 @@
               <p><strong>Tanya jawab isi jurnal PDF pakai AI</strong>, ambil teks dari gambar/PDF (OCR), &amp; scan dokumen kamera ke PDF.</p>
             </article>
 
-            <article class="tool-card" data-jump="writing-studio" data-subtab="summarize" data-hub="writing-hub" data-keywords="studio tulis ringkas summarize parafrase paraphrase cek ai detector detektor terjemah translate penerjemah akademik arab inggris indonesia penghitung kata karakter arab diff bandingkan 2 teks revisi">
+            <article class="tool-card" data-jump="writing-studio" data-subtab="summarize" data-hub="writing-hub" data-keywords="studio tulis ringkas summarize parafrase paraphrase cek ai detector detektor proofreader eyd kbbi typo grammar docx word terjemah translate penerjemah akademik arab inggris indonesia penghitung kata karakter arab diff bandingkan 2 teks revisi">
               <div class="tool-card-top">
                 <div class="tool-card-icon accent-purple">📝</div>
-                <span class="hub-badge">6 alat</span>
+                <span class="hub-badge">7 alat</span>
               </div>
               <h4>Studio Tulis &amp; AI</h4>
-              <p>Ringkas teks, parafrase akademik, cek AI, penerjemah ID↔EN↔Arab, penghitung kata/Arab, &amp; bandingkan 2 teks (Diff).</p>
+              <p>Ringkas, parafrase, cek AI, <strong>proofreader EYD V/grammar + impor .DOCX</strong>, terjemah, hitung kata/Arab, &amp; Diff 2 teks.</p>
             </article>
 
             <article class="tool-card" data-jump="notes" data-keywords="notes catatan kuliah notebook checklist markdown apple pencil stylus gambar tulisan tangan palm rejection tts bacakan suara pin warna backup">
@@ -238,13 +253,13 @@
               <p><strong>Buat grafik batang/garis/pie PNG</strong>, ubah Excel/CSV jadi tabel rapi, &amp; buat flowchart/mind map otomatis.</p>
             </article>
 
-            <article class="tool-card" data-jump="outline-maker" data-hub="academic-hub" data-keywords="kerangka outline makalah skripsi ppt google scholar sitasi daftar pustaka bibliography apa ieee mla chicago rumus matematika latex kimia fisika png transparan">
+            <article class="tool-card" data-jump="outline-maker" data-hub="academic-hub" data-keywords="kerangka outline makalah skripsi ppt pptx powerpoint presentasi google scholar sitasi daftar pustaka bibliography apa ieee mla chicago rumus matematika latex kimia fisika png transparan">
               <div class="tool-card-top">
                 <div class="tool-card-icon accent-rose">📐</div>
-                <span class="hub-badge">3 alat</span>
+                <span class="hub-badge">3 alat + PPTX</span>
               </div>
               <h4>Kerangka, Sitasi &amp; Rumus</h4>
-              <p>Susun kerangka makalah/PPT + kata kunci Scholar, format daftar pustaka APA/IEEE, &amp; <strong>rumus LaTeX → PNG</strong>.</p>
+              <p>Susun kerangka makalah + <strong>ekspor langsung ke .PPTX</strong>, format daftar pustaka APA/IEEE, &amp; rumus LaTeX → PNG.</p>
             </article>
 
             <article class="tool-card" data-jump="doc-templates" data-keywords="cv resume ats mahasiswa surat resmi izin kuliah permohonan magang riset peminjaman ruangan ukm pdf template">
@@ -380,6 +395,17 @@
                   <span>Ukuran terkecil untuk batas LMS ketat</span>
                 </button>
               </div>
+            </div>
+
+            <div class="form-group">
+              <label class="field-label" for="compressTargetKb">🎯 Target Ukuran Otomatis (Opsional — untuk batas LMS/SIAKAD)</label>
+              <select id="compressTargetKb" class="input">
+                <option value="0" selected>Gunakan Tingkat Kompresi di atas</option>
+                <option value="500">Maksimal &lt; 500 KB</option>
+                <option value="1024">Maksimal &lt; 1 MB</option>
+                <option value="2048">Maksimal &lt; 2 MB (Standar LMS / Classroom)</option>
+                <option value="5120">Maksimal &lt; 5 MB</option>
+              </select>
             </div>
 
             <div id="compressResultBox" class="result-banner hidden"></div>
@@ -804,6 +830,17 @@
                 <label class="field-label" for="imgMaxWidthInput">Lebar Maksimal (px, opsional)</label>
                 <input id="imgMaxWidthInput" type="number" min="0" max="8000" step="100" value="0" class="input" placeholder="0 = ukuran asli" />
               </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 10px;">
+              <label class="field-label" for="imgTargetKb">🎯 Target Ukuran Otomatis (Opsional — cocok untuk Pas Foto/KTM/LMS)</label>
+              <select id="imgTargetKb" class="input">
+                <option value="0" selected>Sesuai Slider Kualitas di atas</option>
+                <option value="200">Maksimal &lt; 200 KB (Pas Foto / SIAKAD / KTM)</option>
+                <option value="500">Maksimal &lt; 500 KB</option>
+                <option value="1024">Maksimal &lt; 1 MB</option>
+                <option value="2048">Maksimal &lt; 2 MB</option>
+              </select>
             </div>
 
             <div id="imgCompResultBox" class="result-banner hidden"></div>
@@ -1497,6 +1534,7 @@
               <button type="button" class="writing-tab active" data-wtab="summarize" role="tab" aria-selected="true">📝 Ringkas</button>
               <button type="button" class="writing-tab" data-wtab="paraphrase" role="tab" aria-selected="false">🔄 Parafrase</button>
               <button type="button" class="writing-tab" data-wtab="ai-check" role="tab" aria-selected="false">🕵️ Cek AI</button>
+              <button type="button" class="writing-tab" data-wtab="proofread" role="tab" aria-selected="false">✅ Proofreader</button>
             </div>
           </div>
 
@@ -1508,6 +1546,8 @@
               <span id="writingEngineTierHint" class="muted tiny"></span>
             </div>
             <div class="inline-btns" style="flex-wrap: wrap; gap: 8px;">
+              <input id="writingDocxInput" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+              <button id="writingDocxBtn" type="button" class="mini-btn" title="Muat teks makalah/skripsi langsung dari file Word (.docx)">📂 Impor .DOCX</button>
               <label class="rec-check" style="margin-left: 0;">
                 <input id="writingUseGeminiCheck" type="checkbox" />
                 <span>Pakai Gemini AI</span>
@@ -1763,6 +1803,44 @@
               <div id="aiSentenceHighlights" class="ai-sentence-map bidi-text" dir="auto"></div>
             </div>
           </div>
+
+          <!-- TAB 4: PROOFREADER (EYD V / KBBI / TYPO / GRAMMAR) -->
+          <div id="wtab-proofread" class="writing-subpanel">
+            <div class="two-col">
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px;">
+                  <h3>📄 Teks yang Ingin Dikoreksi</h3>
+                  <div class="inline-btns">
+                    <button id="prPasteBtn" type="button" class="mini-btn">📋 Tempel</button>
+                    <button id="prSampleBtn" type="button" class="mini-btn">✨ Contoh</button>
+                    <button id="prClearBtn" type="button" class="mini-btn danger">Hapus</button>
+                  </div>
+                </div>
+                <textarea id="prInputArea" rows="11" dir="auto" class="input text-area-lg bidi-text" placeholder="Tempel paragraf makalah, email dosen, atau esai bahasa Indonesia/Inggris (atau klik 📂 Impor .DOCX di atas) untuk cek typo, kata tidak baku KBBI/EYD V, tanda baca, &amp; grammar..."></textarea>
+                <div class="action-bar" style="margin-top: 12px;">
+                  <button id="prRunBtn" type="button" class="btn btn-primary full">✅ Periksa Typo, EYD V &amp; Grammar</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="section-head" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                  <div>
+                    <h3 style="margin-bottom: 2px;">✨ Hasil Koreksi</h3>
+                    <span id="prSummaryText" class="muted tiny">Belum diperiksa — klik tombol di sebelah kiri</span>
+                  </div>
+                  <div class="inline-btns" style="flex-wrap: wrap;">
+                    <span id="prScoreBadge" class="badge badge-muted hidden">Skor: 100</span>
+                    <button id="prApplyBtn" type="button" class="btn btn-primary btn-sm" disabled>✨ Terapkan Semua</button>
+                    <button id="prCopyBtn" type="button" class="mini-btn" disabled>📋 Salin</button>
+                    <button id="prToNotesBtn" type="button" class="mini-btn" disabled>🗒️ Notes</button>
+                  </div>
+                </div>
+                <div id="prIssuesList" class="pr-issues-list"></div>
+                <label class="field-label" for="prOutputArea" style="margin-top: 10px;">Teks Hasil Perbaikan</label>
+                <textarea id="prOutputArea" rows="7" dir="auto" class="input bidi-text" placeholder="Hasil koreksi siap salin akan tampil di sini..."></textarea>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- 13. PDF ORGANIZE (ROTATE / REORDER / DELETE PAGES) -->
@@ -1882,10 +1960,10 @@
                 <div class="fc-box">
                   <h4>✨ Buat Otomatis dari PDF / File / Notes</h4>
                   <div class="form-group">
-                    <label class="field-label">Upload File Materi (PDF, TXT, MD, atau Foto Catatan)</label>
+                    <label class="field-label">Upload File Materi (PDF, Word .DOCX, TXT, MD, atau Foto Catatan)</label>
                     <div class="inline-btns" style="flex-wrap: wrap;">
-                      <input id="fcFileInput" type="file" accept=".pdf,application/pdf,.txt,.md,.csv,image/*" hidden />
-                      <button id="fcUploadFileBtn" type="button" class="btn btn-secondary btn-sm">📄 Pilih PDF / File / Foto</button>
+                      <input id="fcFileInput" type="file" accept=".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.txt,.md,.csv,image/*" hidden />
+                      <button id="fcUploadFileBtn" type="button" class="btn btn-secondary btn-sm">📄 Pilih PDF / DOCX / File / Foto</button>
                       <span id="fcFilePill" class="muted tiny">Belum ada file dipilih</span>
                       <button id="fcClearFileBtn" type="button" class="mini-btn danger hidden" aria-label="Hapus file">✕</button>
                     </div>
@@ -2166,9 +2244,15 @@
                 <span id="olEngineBadge" class="badge badge-muted">Siap</span>
               </div>
               <div class="inline-btns" style="flex-wrap: wrap;">
+                <select id="olPptxTheme" class="input" style="width:auto;padding:4px 8px;font-size:0.78rem;" title="Tema Slide PPTX">
+                  <option value="indigo" selected>🎨 Tema Indigo</option>
+                  <option value="emerald">🎨 Tema Hijau</option>
+                  <option value="slate">🎨 Tema Minimalis</option>
+                </select>
+                <button id="olDownloadPptxBtn" type="button" class="btn btn-primary btn-sm">📊 Unduh .PPTX</button>
                 <button id="olCopyMdBtn" type="button" class="btn btn-secondary btn-sm">📋 Salin</button>
                 <button id="olDownloadMdBtn" type="button" class="btn btn-secondary btn-sm">⬇️ .MD</button>
-                <button id="olToNotesBtn" type="button" class="btn btn-primary btn-sm">🗒️ Kirim ke Notes</button>
+                <button id="olToNotesBtn" type="button" class="btn btn-secondary btn-sm">🗒️ Kirim ke Notes</button>
               </div>
             </div>
 
@@ -3257,22 +3341,58 @@
   <!-- Mobile Access QR Modal -->
   <div id="mobileModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobileModalTitle">
     <div class="modal-card modal-card-wide">
-      <div class="modal-head" style="margin-bottom: 14px;">
+      <div class="modal-head" style="margin-bottom: 12px;">
         <div style="min-width: 0; flex: 1 1 auto;">
-          <h3 id="mobileModalTitle" style="margin-bottom: 2px;">📱 Buka MyToolz di HP</h3>
-          <p class="muted tiny">Scan QR dengan kamera HP — lalu pilih <strong>Tambahkan ke Layar Utama</strong> agar tampil seperti aplikasi asli!</p>
+          <h3 id="mobileModalTitle" style="margin-bottom: 2px;">📱 Buka di HP &amp; Transfer 1-WiFi</h3>
+          <p class="muted tiny">Scan QR untuk buka di HP/iPad, atau kirim teks &amp; sinkronkan data antar perangkat dalam 1 WiFi.</p>
         </div>
         <button id="mobileModalCloseBtn" type="button" class="icon-btn" aria-label="Tutup">✕</button>
       </div>
 
-      <div id="mobileAccessContent" class="mobile-access-grid">
-        <div class="muted small">Memuat alamat akses &amp; QR Code...</div>
+      <div class="segmented fc-mode-seg" style="grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px;" role="tablist">
+        <button type="button" class="seg-btn active" data-mob-tab="qr">📱 Scan QR &amp; Link</button>
+        <button type="button" class="seg-btn" data-mob-tab="lan">📡 Transfer &amp; Sinkron 1-WiFi</button>
       </div>
 
-      <div class="info-note" style="margin-top: 14px;">
-        💡 <strong>Tips HP:</strong><br />
-        • <strong>Pakai di Kampus / Data Seluler + Rekam Mikrofon HP:</strong> pakai link <strong>Online HTTPS (Render)</strong> — browser HP mewajibkan HTTPS untuk izin mikrofon.<br />
-        • <strong>Pakai di Rumah (1 WiFi dengan PC):</strong> scan <strong>WiFi Lokal</strong> (super cepat &amp; langsung memakai Gemini <code>.env</code> PC). Jika diblokir Windows Firewall, izinkan port <code>8000</code>.
+      <div id="mobTabQr">
+        <div id="mobileAccessContent" class="mobile-access-grid">
+          <div class="muted small">Memuat alamat akses &amp; QR Code...</div>
+        </div>
+
+        <div class="info-note" style="margin-top: 14px;">
+          💡 <strong>Tips HP:</strong><br />
+          • <strong>Pakai di Kampus / Data Seluler + Rekam Mikrofon HP:</strong> pakai link <strong>Online HTTPS (Render)</strong> — browser HP mewajibkan HTTPS untuk izin mikrofon.<br />
+          • <strong>Pakai di Rumah (1 WiFi dengan PC):</strong> scan <strong>WiFi Lokal</strong> (super cepat &amp; langsung memakai Gemini <code>.env</code> PC). Jika diblokir Windows Firewall, izinkan port <code>8000</code>.
+        </div>
+      </div>
+
+      <div id="mobTabLan" class="hidden">
+        <div class="two-col-tight" style="margin-bottom: 10px;">
+          <div class="form-group" style="margin-top:0;">
+            <label class="field-label" for="lanPinInput">Kode Ruang (PIN sama di HP/iPad/PC)</label>
+            <input id="lanPinInput" type="text" class="input" value="1234" placeholder="Misal: 1234 atau kelasA" />
+          </div>
+          <div class="form-group" style="margin-top:0;">
+            <label class="field-label" for="lanSenderInput">Nama Perangkat Ini</label>
+            <input id="lanSenderInput" type="text" class="input" placeholder="Misal: Laptop / iPad / HP" />
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 0;">
+          <label class="field-label" for="lanTextInput">Kirim Teks / Link Cepat Antar Perangkat</label>
+          <textarea id="lanTextInput" rows="3" class="input" placeholder="Tempel link jurnal, catatan singkat, atau teks yang ingin langsung dibuka di perangkat lain..."></textarea>
+        </div>
+
+        <div class="inline-btns" style="margin-top: 10px; flex-wrap: wrap; justify-content: space-between;">
+          <div class="inline-btns" style="flex-wrap: wrap;">
+            <button id="lanSendTextBtn" type="button" class="btn btn-primary btn-sm">📤 Kirim Teks</button>
+            <button id="lanPushSyncBtn" type="button" class="btn btn-secondary btn-sm">⚡ Kirim Sinkron Data</button>
+          </div>
+          <button id="lanRefreshBtn" type="button" class="mini-btn">🔄 Segarkan</button>
+        </div>
+
+        <div id="lanClipsList" class="file-list compact-list" style="margin-top: 12px; max-height: 240px; overflow-y: auto;"></div>
+        <div class="muted tiny" style="margin-top: 8px;">🔒 Item transfer disimpan sementara di memori server (otomatis terhapus dalam 30 menit).</div>
       </div>
     </div>
   </div>
@@ -3392,10 +3512,10 @@
 
   <!-- Toast container -->  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script defer src="/static/preview.js?v=6.0.1"></script>
-  <script defer src="/static/app.js?v=6.0.1"></script>
-  <script defer src="/static/study_tools.js?v=6.0.1"></script>
-  <script defer src="/static/extra_tools.js?v=6.0.1"></script>
-  <script defer src="/static/plus_tools.js?v=6.0.1"></script>
+  <script defer src="/static/preview.js?v=7.0.0"></script>
+  <script defer src="/static/app.js?v=7.0.0"></script>
+  <script defer src="/static/study_tools.js?v=7.0.0"></script>
+  <script defer src="/static/extra_tools.js?v=7.0.0"></script>
+  <script defer src="/static/plus_tools.js?v=7.0.0"></script>
 </body>
 </html>

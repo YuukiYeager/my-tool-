@@ -71,6 +71,7 @@ const TOOL_HUBS = {
     { tool: "writing-studio", subtab: "summarize", label: "📝 Ringkas" },
     { tool: "writing-studio", subtab: "paraphrase", label: "🔄 Parafrase" },
     { tool: "writing-studio", subtab: "ai-check", label: "🕵️ Cek AI" },
+    { tool: "writing-studio", subtab: "proofread", label: "✅ Proofreader" },
     { tool: "translator", label: "🌐 Terjemah" },
     { tool: "text-tools", label: "✍️ Kata & Arab" },
     { tool: "diff-checker", label: "🔍 Diff 2 Teks" },
@@ -153,6 +154,11 @@ const WRITING_TAB_META = {
     pageTitle: "Cek AI (Detektor)",
     heading: "🕵️ Cek AI (Detektor Tulisan AI)",
     sub: "Analisis pola gaya bahasa untuk mengecek indikasi tulisan AI (ChatGPT/Gemini) vs tulisan manusia per kalimat.",
+  },
+  proofread: {
+    pageTitle: "Proofreader EYD V & Grammar",
+    heading: "✅ Proofreader (Typo, EYD V & Grammar)",
+    sub: "Periksa ejaan tidak baku (KBBI/EYD V), typo, tanda baca, spasi, dan grammar bahasa Inggris dengan 1-klik terapkan perbaikan.",
   },
 };
 
@@ -958,7 +964,7 @@ function initNavigation() {
 
     $("#toolCountLabel").textContent = q
       ? `${visible} Hub ditemukan`
-      : `${visible} Hub • 41 fitur siap pakai`;
+      : `${visible} Hub • 46 fitur siap pakai`;
     syncClearButtonFor(e.target);
   });
 
@@ -1532,11 +1538,13 @@ function initPdfCompress() {
 
   submitBtn.addEventListener("click", async () => {
     if (!selectedFile) return;
+    const targetKb = Number($("#compressTargetKb")?.value || 0);
     const fd = new FormData();
     fd.append("file", selectedFile);
     fd.append("level", level);
+    if (targetKb > 0) fd.append("target_kb", String(targetKb));
     submitBtn.disabled = true;
-    submitBtn.textContent = "Mengompresi PDF...";
+    submitBtn.textContent = targetKb > 0 ? `Menyesuaikan < ${targetKb >= 1024 ? `${targetKb / 1024} MB` : `${targetKb} KB`}...` : "Mengompresi PDF...";
     try {
       const res = await fetch("/api/pdf/compress", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
@@ -1544,6 +1552,7 @@ function initPdfCompress() {
       const compSize = Number(res.headers.get("X-Compressed-Size") || 0);
       const savedPct = res.headers.get("X-Saved-Percent") || "0";
       const pages = res.headers.get("X-Page-Count") || "?";
+      const targetMet = res.headers.get("X-Target-Met") !== "0";
       const filename = filenameFromDisposition(
         res.headers.get("Content-Disposition"),
         "compressed.pdf"
@@ -1551,7 +1560,13 @@ function initPdfCompress() {
       const blob = await res.blob();
       triggerDownload(blob, filename);
 
-      resultBox.innerHTML = `✅ Selesai (${pages} halaman): <strong>${formatBytes(origSize)}</strong> → <strong>${formatBytes(compSize || blob.size)}</strong> (Hemat <strong>${savedPct}%</strong>)`;
+      const targetNote =
+        targetKb > 0
+          ? targetMet
+            ? ` • 🎯 Masuk target < ${targetKb >= 1024 ? `${targetKb / 1024} MB` : `${targetKb} KB`}`
+            : ` • ⚠️ Sudah ukuran terkecil yang memungkinkan`
+          : "";
+      resultBox.innerHTML = `✅ Selesai (${pages} halaman): <strong>${formatBytes(origSize)}</strong> → <strong>${formatBytes(compSize || blob.size)}</strong> (Hemat <strong>${savedPct}%</strong>)${targetNote}`;
       resultBox.classList.remove("hidden");
       showToast("PDF berhasil dikompresi & diunduh!", "success");
     } catch (err) {
@@ -3005,14 +3020,16 @@ function initImageTools() {
 
   submitBtn.addEventListener("click", async () => {
     if (!file) return;
+    const targetKb = Number($("#imgTargetKb")?.value || 0);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("output_format", $("#imgFormatSelect").value);
     fd.append("quality", qualityRange.value);
     fd.append("max_width", $("#imgMaxWidthInput").value || "0");
+    if (targetKb > 0) fd.append("target_kb", String(targetKb));
 
     submitBtn.disabled = true;
-    submitBtn.textContent = "Memproses...";
+    submitBtn.textContent = targetKb > 0 ? `Menyesuaikan < ${targetKb >= 1024 ? `${targetKb / 1024} MB` : `${targetKb} KB`}...` : "Memproses...";
     try {
       const res = await fetch("/api/image/compress", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await parseErrorResponse(res));
@@ -3020,13 +3037,20 @@ function initImageTools() {
       const comp = Number(res.headers.get("X-Compressed-Size") || 0);
       const saved = res.headers.get("X-Saved-Percent") || "0";
       const dims = res.headers.get("X-Dimensions") || "";
+      const targetMet = res.headers.get("X-Target-Met") !== "0";
       const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "optimized.webp");
       const blob = await res.blob();
       lastResultBlob = blob;
       copyResultBtn.classList.remove("hidden");
       triggerDownload(blob, name);
 
-      resultBox.innerHTML = `✅ <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>) • Resolusi: ${dims}`;
+      const targetNote =
+        targetKb > 0
+          ? targetMet
+            ? ` • 🎯 Masuk target < ${targetKb >= 1024 ? `${targetKb / 1024} MB` : `${targetKb} KB`}`
+            : ` • ⚠️ Ukuran minimum tercapai`
+          : "";
+      resultBox.innerHTML = `✅ <strong>${formatBytes(orig)}</strong> → <strong>${formatBytes(comp || blob.size)}</strong> (Hemat <strong>${saved}%</strong>) • Resolusi: ${dims}${targetNote}`;
       resultBox.classList.remove("hidden");
       showToast("Gambar berhasil dikompresi!", "success");
     } catch (err) {

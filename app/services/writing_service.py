@@ -1690,3 +1690,249 @@ def detect_ai_text(
             + "), bukan bukti mutlak. Gunakan sebagai panduan untuk meninjau & menyempurnakan tulisan."
         ),
     }
+
+
+# ==================== 4. PROOFREADER (EYD V / KBBI / TYPO / GRAMMAR) ====================
+
+_ID_EYD_CORRECTIONS: dict[str, tuple[str, str]] = {
+    "analisa": ("analisis", "Kata baku KBBI adalah 'analisis'."),
+    "aktifitas": ("aktivitas", "Kata baku KBBI memakai 'v': 'aktivitas'."),
+    "praktek": ("praktik", "Kata baku KBBI adalah 'praktik'."),
+    "ijin": ("izin", "Kata baku KBBI adalah 'izin'."),
+    "sekedar": ("sekadar", "Kata baku KBBI adalah 'sekadar'."),
+    "resiko": ("risiko", "Kata baku KBBI adalah 'risiko'."),
+    "sistim": ("sistem", "Kata baku KBBI adalah 'sistem'."),
+    "karir": ("karier", "Kata baku KBBI adalah 'karier'."),
+    "jadual": ("jadwal", "Kata baku KBBI adalah 'jadwal'."),
+    "kwalitas": ("kualitas", "Kata baku KBBI adalah 'kualitas'."),
+    "kwantitas": ("kuantitas", "Kata baku KBBI adalah 'kuantitas'."),
+    "hakekat": ("hakikat", "Kata baku KBBI adalah 'hakikat'."),
+    "nasehat": ("nasihat", "Kata baku KBBI adalah 'nasihat'."),
+    "antri": ("antre", "Kata baku KBBI adalah 'antre'."),
+    "atlit": ("atlet", "Kata baku KBBI adalah 'atlet'."),
+    "apotik": ("apotek", "Kata baku KBBI adalah 'apotek'."),
+    "obyek": ("objek", "Kata baku KBBI adalah 'objek'."),
+    "subyek": ("subjek", "Kata baku KBBI adalah 'subjek'."),
+    "metoda": ("metode", "Kata baku KBBI adalah 'metode'."),
+    "hipotesa": ("hipotesis", "Kata baku KBBI adalah 'hipotesis'."),
+    "sintesa": ("sintesis", "Kata baku KBBI adalah 'sintesis'."),
+    "tehnik": ("teknik", "Kata baku KBBI adalah 'teknik'."),
+    "tekhnik": ("teknik", "Kata baku KBBI adalah 'teknik'."),
+    "konkrit": ("konkret", "Kata baku KBBI adalah 'konkret'."),
+    "komplit": ("komplet", "Kata baku KBBI adalah 'komplet'."),
+    "efektip": ("efektif", "Kata baku KBBI berakhiran 'f': 'efektif'."),
+    "kreatip": ("kreatif", "Kata baku KBBI berakhiran 'f': 'kreatif'."),
+    "produktip": ("produktif", "Kata baku KBBI berakhiran 'f': 'produktif'."),
+    "propinsi": ("provinsi", "Kata baku KBBI adalah 'provinsi'."),
+    "standart": ("standar", "Kata baku KBBI adalah 'standar'."),
+    "merubah": ("mengubah", "Bentuk baku dari 'ubah' + 'me-' adalah 'mengubah'."),
+    "dimana": ("di mana", "Kata depan 'di' pada kata tanya ditulis terpisah: 'di mana'."),
+    "disini": ("di sini", "Kata depan penunjuk tempat ditulis terpisah: 'di sini'."),
+    "disana": ("di sana", "Kata depan penunjuk tempat ditulis terpisah: 'di sana'."),
+    "diatas": ("di atas", "Kata depan penunjuk tempat ditulis terpisah: 'di atas'."),
+    "dibawah": ("di bawah", "Kata depan penunjuk tempat ditulis terpisah: 'di bawah'."),
+    "didalam": ("di dalam", "Kata depan penunjuk tempat ditulis terpisah: 'di dalam'."),
+    "terimakasih": ("terima kasih", "Ditulis terpisah: 'terima kasih'."),
+    "kerjasama": ("kerja sama", "Ditulis terpisah: 'kerja sama'."),
+    "tanggungjawab": ("tanggung jawab", "Ditulis terpisah: 'tanggung jawab'."),
+    "silahkan": ("silakan", "Kata baku KBBI tanpa 'h': 'silakan'."),
+    "ahir": ("akhir", "Typo: ejaan baku adalah 'akhir'."),
+    "karna": ("karena", "Kata baku KBBI adalah 'karena'."),
+    "yg": ("yang", "Singkatan tidak baku dalam tulisan resmi; gunakan 'yang'."),
+    "dgn": ("dengan", "Singkatan tidak baku dalam tulisan resmi; gunakan 'dengan'."),
+    "utk": ("untuk", "Singkatan tidak baku dalam tulisan resmi; gunakan 'untuk'."),
+    "tdk": ("tidak", "Singkatan tidak baku dalam tulisan resmi; gunakan 'tidak'."),
+    "dlm": ("dalam", "Singkatan tidak baku dalam tulisan resmi; gunakan 'dalam'."),
+    "krn": ("karena", "Singkatan tidak baku dalam tulisan resmi; gunakan 'karena'."),
+}
+
+_EN_TYPO_CORRECTIONS: dict[str, tuple[str, str]] = {
+    "teh": ("the", "Common spelling typo."),
+    "recieve": ("receive", "Spelling: 'i' before 'e' except after 'c'."),
+    "seperate": ("separate", "Spelling correction."),
+    "occured": ("occurred", "Double 'r' in past tense."),
+    "definately": ("definitely", "Spelling correction."),
+    "untill": ("until", "Single 'l' in 'until'."),
+    "beleive": ("believe", "Spelling correction."),
+    "goverment": ("government", "Missing 'n' in 'government'."),
+    "enviroment": ("environment", "Missing 'n' in 'environment'."),
+    "wich": ("which", "Missing 'h' in 'which'."),
+    "accomodate": ("accommodate", "Double 'c' and double 'm'."),
+    "acheive": ("achieve", "Spelling correction."),
+    "realy": ("really", "Double 'l' in 'really'."),
+    "thier": ("their", "Spelling correction."),
+}
+
+
+def _match_case(original: str, replacement: str) -> str:
+    if original.isupper():
+        return replacement.upper()
+    if original[:1].isupper():
+        return replacement[:1].upper() + replacement[1:]
+    return replacement
+
+
+def proofread_text(
+    text: str,
+    language: str = "auto",
+    use_gemini: bool = False,
+    gemini_api_key: str | None = None,
+    gemini_tier: str = "fast",
+) -> dict[str, Any]:
+    """Check spelling, Indonesian KBBI/EYD V, punctuation, and English grammar with 1-click fixes."""
+    import json as _json
+
+    raw = (text or "").strip()
+    if len(raw) < 5:
+        raise ValueError("Masukkan teks minimal 5 karakter untuk diperiksa.")
+    if len(raw) > MAX_INPUT_CHARS:
+        raise ValueError("Teks terlalu panjang (maksimal 200.000 karakter).")
+
+    lang_info = detect_language_info(raw)
+    lang_code = str(lang_info["code"]) if language == "auto" else language
+    lang_label = str(lang_info["label"])
+
+    if use_gemini and resolve_gemini_key(gemini_api_key):
+        prompt = (
+            "Kamu adalah editor bahasa akademik Indonesia (EYD V / KBBI) dan English academic proofreader.\n"
+            "Periksa teks berikut untuk typo, kata tidak baku (KBBI/EYD V), tanda baca, spasi, dan grammar.\n"
+            "JANGAN mengubah gaya atau memarafrase kalimat yang sudah benar — fokus HANYA memperbaiki kesalahan.\n"
+            "Kembalikan HANYA JSON valid dengan struktur persis:\n"
+            '{"corrected_text":"...","summary":"ringkasan singkat 1 kalimat","issues":[{"original":"kata/frasa salah","suggestion":"perbaikan","type":"EYD V|Typo|Tanda Baca|Grammar","reason":"alasan singkat"}]}\n\n'
+            f"TEKS:\n{raw[:14000]}"
+        )
+        ans, model = gemini_generate_text(
+            prompt=prompt,
+            system_instruction="Balas hanya JSON valid tanpa markdown fence.",
+            tier=gemini_tier,
+            api_key=gemini_api_key,
+        )
+        if ans:
+            cleaned_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", ans.strip(), flags=re.IGNORECASE)
+            try:
+                parsed = _json.loads(cleaned_json)
+                corrected = str(parsed.get("corrected_text") or raw).strip()
+                raw_issues = parsed.get("issues") if isinstance(parsed.get("issues"), list) else []
+                issues = [
+                    {
+                        "original": str(it.get("original") or ""),
+                        "suggestion": str(it.get("suggestion") or ""),
+                        "type": str(it.get("type") or "Koreksi"),
+                        "reason": str(it.get("reason") or ""),
+                    }
+                    for it in raw_issues[:40]
+                    if isinstance(it, dict) and it.get("original") and it.get("suggestion")
+                ]
+                wc = max(1, len(raw.split()))
+                score = max(40, min(100, round(100 - (len(issues) / wc) * 140)))
+                return {
+                    "corrected_text": corrected,
+                    "issues": issues,
+                    "issue_count": len(issues),
+                    "score": score,
+                    "summary": str(parsed.get("summary") or f"Ditemukan {len(issues)} saran perbaikan."),
+                    "language": lang_code,
+                    "language_label": lang_label,
+                    "engine": "gemini",
+                    "model": model,
+                }
+            except Exception:
+                pass
+
+    # Built-in offline EYD V / KBBI + English Typo + Punctuation checker
+    corrected = raw
+    issues: list[dict[str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    # 1. Word-level KBBI/EYD V & English typo dictionary
+    lex = dict(_ID_EYD_CORRECTIONS)
+    lex.update(_EN_TYPO_CORRECTIONS)
+
+    def _word_repl(m: re.Match) -> str:
+        word = m.group(0)
+        entry = lex.get(word.lower())
+        if not entry:
+            return word
+        sugg_base, reason = entry
+        sugg = _match_case(word, sugg_base)
+        key = (word, sugg)
+        if key not in seen_pairs:
+            seen_pairs.add(key)
+            itype = "Grammar/Typo" if word.lower() in _EN_TYPO_CORRECTIONS else "EYD V / KBBI"
+            issues.append({"original": word, "suggestion": sugg, "type": itype, "reason": reason})
+        return sugg
+
+    corrected = re.sub(r"\b[A-Za-z]+\b", _word_repl, corrected)
+
+    # 2. Double/multiple spaces
+    if re.search(r"[^\n ] {2,}[^\n ]", corrected):
+        corrected = re.sub(r"[ \t]{2,}", " ", corrected)
+        issues.append(
+            {
+                "original": "Spasi ganda",
+                "suggestion": "1 spasi tunggal",
+                "type": "Tanda Baca",
+                "reason": "Terdapat spasi berlebih antar kata.",
+            }
+        )
+
+    # 3. Space before punctuation (e.g. "kata ," or "kalimat .")
+    if re.search(r"\s+([,.;:?!])", corrected):
+        corrected = re.sub(r"[ \t]+([,.;:?!])", r"\1", corrected)
+        issues.append(
+            {
+                "original": "Spasi sebelum tanda baca",
+                "suggestion": "Hapus spasi sebelum , . ; :",
+                "type": "Tanda Baca",
+                "reason": "Tanda baca harus menempel langsung pada kata sebelumnya.",
+            }
+        )
+
+    # 4. Missing space after comma/period before a letter (skip abbreviations/decimals/URLs)
+    if re.search(r"(?<!\d)([,;?!])([A-Za-z])", corrected):
+        corrected = re.sub(r"(?<!\d)([,;?!])([A-Za-z])", r"\1 \2", corrected)
+        issues.append(
+            {
+                "original": "Tanpa spasi setelah tanda baca",
+                "suggestion": "Tambahkan spasi setelah koma/tanda baca",
+                "type": "Tanda Baca",
+                "reason": "Setelah tanda baca perlu diberi 1 spasi.",
+            }
+        )
+
+    # 5. Lowercase first character of a sentence
+    def _cap_sent(m: re.Match) -> str:
+        prefix, ch = m.group(1), m.group(2)
+        if ("Huruf awal kalimat kecil", ch.upper()) not in seen_pairs:
+            seen_pairs.add(("Huruf awal kalimat kecil", ch.upper()))
+            issues.append(
+                {
+                    "original": f"...{ch}",
+                    "suggestion": ch.upper(),
+                    "type": "EYD V / Kapitalisasi",
+                    "reason": "Awal kalimat sebaiknya diawali huruf kapital.",
+                }
+            )
+        return prefix + ch.upper()
+
+    corrected = re.sub(r"(^|[.!?]\s+)([a-z])", _cap_sent, corrected)
+
+    wc = max(1, len(raw.split()))
+    score = max(45, min(100, round(100 - (len(issues) / wc) * 120))) if issues else 100
+    summary = (
+        f"Ditemukan {len(issues)} poin perbaikan ejaan/EYD V."
+        if issues
+        else "Teks sudah rapi! Tidak ditemukan typo umum atau kesalahan tanda baca."
+    )
+
+    return {
+        "corrected_text": corrected,
+        "issues": issues[:40],
+        "issue_count": len(issues),
+        "score": score,
+        "summary": summary,
+        "language": lang_code,
+        "language_label": lang_label,
+        "engine": "builtin",
+        "model": "builtin-eyd-proofreader",
+    }

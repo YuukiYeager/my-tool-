@@ -17,8 +17,9 @@ def compress_image(
     output_format: str = "webp",
     quality: int = 75,
     max_width: int | None = None,
+    target_kb: int | None = None,
 ) -> tuple[bytes, dict]:
-    """Compress and/or convert an image to JPEG, WebP, or PNG."""
+    """Compress and/or convert an image to JPEG, WebP, or PNG (supports auto target_kb fitting)."""
     original_size = len(img_bytes)
     fmt_map = {
         "webp": ("WEBP", "image/webp", ".webp"),
@@ -32,6 +33,18 @@ def compress_image(
 
     pil_fmt, mime_type, ext = fmt_map[fmt_key]
     clamped_quality = max(10, min(95, int(quality)))
+    target_bytes = int(target_kb) * 1024 if target_kb and int(target_kb) >= 20 else None
+    target_met = True
+
+    def _encode(im: Image.Image, q: int) -> bytes:
+        buf = io.BytesIO()
+        if pil_fmt == "PNG":
+            im.save(buf, format="PNG", optimize=True, compress_level=9)
+        elif pil_fmt == "JPEG":
+            im.save(buf, format="JPEG", quality=q, optimize=True, progressive=True)
+        else:
+            im.save(buf, format="WEBP", quality=q, method=6)
+        return buf.getvalue()
 
     try:
         with Image.open(io.BytesIO(img_bytes)) as raw:
@@ -54,16 +67,44 @@ def compress_image(
             elif pil_fmt == "WEBP" and img.mode not in ("RGB", "RGBA"):
                 img = img.convert("RGBA" if "A" in img.mode else "RGB")
 
-            out = io.BytesIO()
-            if pil_fmt == "PNG":
-                img.save(out, format="PNG", optimize=True, compress_level=9)
-            elif pil_fmt == "JPEG":
-                img.save(out, format="JPEG", quality=clamped_quality, optimize=True, progressive=True)
+            if target_bytes is not None:
+                # Try highest quality via binary search; gently downscale dimensions if still larger than target
+                working = img
+                result_bytes = _encode(working, 88)
+                target_met = len(result_bytes) <= target_bytes
+                scale_attempts = 0
+                while not target_met and scale_attempts < 4:
+                    if pil_fmt in ("JPEG", "WEBP"):
+                        lo, hi = 18, 88
+                        best_under = None
+                        for _ in range(6):
+                            mid = (lo + hi) // 2
+                            cand = _encode(working, mid)
+                            if len(cand) <= target_bytes:
+                                best_under = cand
+                                lo = mid + 1
+                            else:
+                                hi = mid - 1
+                        if best_under is not None:
+                            result_bytes = best_under
+                            target_met = True
+                            break
+                        result_bytes = _encode(working, 18)
+                    # Downscale 25% and retry
+                    scale_attempts += 1
+                    nw = max(240, int(working.width * 0.75))
+                    nh = max(240, int(working.height * 0.75))
+                    if nw == working.width:
+                        break
+                    working = working.resize((nw, nh), Image.Resampling.LANCZOS)
+                    result_bytes = _encode(working, 72 if pil_fmt != "PNG" else 90)
+                    if len(result_bytes) <= target_bytes:
+                        target_met = True
+                        break
+                new_w, new_h = working.size
             else:
-                img.save(out, format="WEBP", quality=clamped_quality, method=6)
-
-            result_bytes = out.getvalue()
-            new_w, new_h = img.size
+                result_bytes = _encode(img, clamped_quality)
+                new_w, new_h = img.size
     except ValueError:
         raise
     except Exception as exc:
@@ -81,6 +122,8 @@ def compress_image(
         "new_dimensions": f"{new_w}x{new_h}",
         "mime_type": mime_type,
         "extension": ext,
+        "target_kb": target_kb if target_bytes else None,
+        "target_met": target_met,
     }
     return result_bytes, stats
 

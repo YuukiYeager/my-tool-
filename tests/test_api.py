@@ -1051,3 +1051,117 @@ def test_pdf_annotate_pages_qa_docs_and_perf_headers() -> None:
     assert "immutable" in (css_res.headers.get("Cache-Control") or "")
     assert css_res.headers.get("Content-Encoding") == "gzip"
 
+
+def test_docx_pptx_proofreader_target_kb_and_lan_relay() -> None:
+    import zipfile
+
+    # 1. Build minimal valid .docx in memory & test /api/docs/extract-docx + flashcards-from-file
+    docx_buf = io.BytesIO()
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        "<w:p><w:r><w:t>Algoritma adalah urutan langkah logis dalam pemrograman komputer.</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Basis Data adalah kumpulan data terstruktur yang dikelola oleh DBMS.</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    )
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    docx_bytes = docx_buf.getvalue()
+
+    ex = _request(
+        "POST",
+        "/api/docs/extract-docx",
+        files=[("file", ("makalah.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))],
+    )
+    assert ex.status_code == 200, ex.text
+    assert "Algoritma adalah" in ex.json()["text"]
+    assert ex.json()["paragraph_count"] == 2
+
+    fc_docx = _request(
+        "POST",
+        "/api/study/flashcards-from-file",
+        files=[("file", ("makalah.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))],
+        data={"count": "0", "use_gemini": "false"},
+    )
+    assert fc_docx.status_code == 200, fc_docx.text
+    assert fc_docx.json()["source_kind"] == "docx"
+    assert len(fc_docx.json()["cards"]) >= 2
+
+    # 2. Export .PPTX from outline
+    pptx_res = _request(
+        "POST",
+        "/api/study/outline-pptx",
+        json={
+            "topic": "Penerapan AI di Pendidikan Tinggi",
+            "sections": [
+                {"heading": "Latar Belakang", "points": ["Transformasi digital kampus", "Kebutuhan personalisasi belajar"]},
+                {"heading": "Kesimpulan", "points": ["AI meningkatkan efisiensi riset mahasiswa"]},
+            ],
+            "theme": "indigo",
+        },
+    )
+    assert pptx_res.status_code == 200, pptx_res.text
+    with zipfile.ZipFile(io.BytesIO(pptx_res.content)) as pzf:
+        names = set(pzf.namelist())
+        assert "ppt/presentation.xml" in names
+        assert "ppt/slides/slide1.xml" in names
+        assert "ppt/slides/slide3.xml" in names
+
+    # 3. Proofreader (offline Indonesian EYD V + spacing)
+    pr = _request(
+        "POST",
+        "/api/writing/proofread",
+        json={
+            "text": "hasil analisa praktek ini menunjukkan aktifitas mahasiswa  yg tinggi,sehingga resiko gagal berkurang.",
+            "use_gemini": False,
+        },
+    )
+    assert pr.status_code == 200, pr.text
+    pr_data = pr.json()
+    assert pr_data["issue_count"] >= 4
+    assert "analisis" in pr_data["corrected_text"]
+    assert "praktik" in pr_data["corrected_text"]
+    assert "aktivitas" in pr_data["corrected_text"]
+    assert "risiko" in pr_data["corrected_text"]
+    assert pr_data["corrected_text"].startswith("Hasil")
+
+    # 4. Target KB auto-compression (Image & PDF)
+    big_img = _make_sample_image(1200, 900, "PNG")
+    img_res = _request(
+        "POST",
+        "/api/image/compress",
+        files=[("file", ("foto.png", big_img, "image/png"))],
+        data={"output_format": "jpeg", "quality": "85", "target_kb": "50"},
+    )
+    assert img_res.status_code == 200, img_res.text
+    assert len(img_res.content) <= 50 * 1024
+    assert img_res.headers.get("X-Target-Met") == "1"
+
+    pdf_bytes = _make_blank_pdf(num_pages=2)
+    pdf_res = _request(
+        "POST",
+        "/api/pdf/compress",
+        files=[("file", ("tugas.pdf", pdf_bytes, "application/pdf"))],
+        data={"level": "medium", "target_kb": "500"},
+    )
+    assert pdf_res.status_code == 200, pdf_res.text
+    assert pdf_res.headers.get("X-Target-Met") == "1"
+
+    # 5. LAN Quick Transfer & Sync Relay
+    post_clip = _request(
+        "POST",
+        "/api/lan/clips",
+        json={"pin": "test99", "sender": "iPad", "kind": "text", "title": "Link Jurnal", "content": "https://scholar.google.com"},
+    )
+    assert post_clip.status_code == 200, post_clip.text
+    clip_id = post_clip.json()["item"]["id"]
+
+    get_clips = _request("GET", "/api/lan/clips", params={"pin": "test99"})
+    assert get_clips.status_code == 200
+    assert any(it["id"] == clip_id for it in get_clips.json()["items"])
+
+    del_clip = _request("DELETE", f"/api/lan/clips/{clip_id}", params={"pin": "test99"})
+    assert del_clip.status_code == 200
+    assert del_clip.json()["count"] == 0
+
+

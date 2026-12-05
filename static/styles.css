@@ -4355,3 +4355,91 @@ body.sidebar-open .scroll-top-btn {
     padding: 14px;
   }
 }
+
+/* ==================== V7.0.0 TODAY AGENDA & PROOFREADER ==================== */
+.today-agenda-card {
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.today-agenda-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.agenda-tile {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: left;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s, transform 0.12s;
+}
+
+.agenda-tile:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.agenda-tile-head {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.agenda-tile-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.agenda-tile-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.pr-issues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.pr-issue-item {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.83rem;
+}
+
+.pr-issue-diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+@media (max-width: 960px) {
+  .today-agenda-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .today-agenda-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import socket
+import time
+import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import quote
@@ -20,6 +22,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.services.doc_pdf_service import render_campus_letter_pdf, render_cv_ats_pdf
+from app.services.office_service import build_pptx_from_outline, extract_docx_text
 from app.services.gemini_service import (
     gemini_ocr_image,
     has_server_gemini_key,
@@ -64,7 +67,7 @@ from app.services.study_service import (
     translate_academic_text,
 )
 from app.services.transcribe_service import compress_audio_file, transcribe_audio_file
-from app.services.writing_service import detect_ai_text, paraphrase_text, summarize_text
+from app.services.writing_service import detect_ai_text, paraphrase_text, proofread_text, summarize_text
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -261,10 +264,13 @@ async def api_pdf_merge(files: list[UploadFile] = File(...)) -> Response:
 async def api_pdf_compress(
     file: UploadFile = File(...),
     level: str = Form("medium"),
+    target_kb: int = Form(0),
 ) -> Response:
     content = await file.read()
     try:
-        compressed, stats = await run_in_threadpool(compress_pdf, content, level)
+        compressed, stats = await run_in_threadpool(
+            compress_pdf, content, level, target_kb if target_kb > 0 else None
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -278,6 +284,7 @@ async def api_pdf_compress(
             "X-Compressed-Size": str(stats["compressed_size"]),
             "X-Saved-Percent": str(stats["saved_percent"]),
             "X-Page-Count": str(stats["page_count"]),
+            "X-Target-Met": "1" if stats.get("target_met", True) else "0",
         },
     )
 
@@ -553,6 +560,7 @@ async def api_image_compress(
     output_format: str = Form("webp"),
     quality: int = Form(75),
     max_width: int = Form(0),
+    target_kb: int = Form(0),
 ) -> Response:
     content = await file.read()
     try:
@@ -562,6 +570,7 @@ async def api_image_compress(
             output_format,
             quality,
             max_width if max_width > 0 else None,
+            target_kb if target_kb > 0 else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -576,6 +585,7 @@ async def api_image_compress(
             "X-Compressed-Size": str(stats["compressed_size"]),
             "X-Saved-Percent": str(stats["saved_percent"]),
             "X-Dimensions": f"{stats['original_dimensions']} -> {stats['new_dimensions']}",
+            "X-Target-Met": "1" if stats.get("target_met", True) else "0",
         },
     )
 
@@ -1042,6 +1052,10 @@ async def api_study_flashcards_from_file(
                     "PDF ini tidak memiliki teks yang bisa dipilih (kemungkinan hasil scan gambar). "
                     "Buka menu OCR (Ambil Teks dari Gambar/PDF) dulu, lalu kirim hasilnya ke Flashcard!"
                 )
+        elif ext == ".docx" or "wordprocessingml" in mime:
+            source_kind = "docx"
+            docx_res = await run_in_threadpool(extract_docx_text, raw)
+            extracted = (docx_res.get("text") or "").strip()
         elif mime.startswith("image/") or ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}:
             source_kind = "image"
             if not use_gemini and not has_server_gemini_key() and not (gemini_api_key and len(gemini_api_key.strip()) >= 16):
@@ -1166,6 +1180,122 @@ async def api_docs_render_pdf(req: DocPdfRequest) -> Response:
         media_type="application/pdf",
         headers={"Content-Disposition": _content_disposition(safe_name)},
     )
+
+
+class ProofreadRequest(BaseModel):
+    text: str = Field(..., min_length=5, max_length=200000)
+    language: str = Field(default="auto")
+    use_gemini: bool = Field(default=False)
+    gemini_api_key: str | None = Field(default=None, max_length=200)
+    gemini_tier: str = Field(default="fast")
+
+
+class OutlinePptxRequest(BaseModel):
+    topic: str = Field(..., min_length=2, max_length=200)
+    subtitle: str = Field(default="Disusun dengan MyToolz — Student Utility Hub", max_length=240)
+    sections: list[dict] = Field(default_factory=list)
+    theme: str = Field(default="indigo")
+
+
+class LanClipCreateRequest(BaseModel):
+    pin: str = Field(default="1234", min_length=2, max_length=24)
+    sender: str = Field(default="Perangkat", max_length=60)
+    kind: str = Field(default="text")  # "text" | "sync"
+    title: str = Field(default="", max_length=120)
+    content: str = Field(..., min_length=1, max_length=4_500_000)
+
+
+# In-memory Local WiFi Transfer / Sync Relay (scoped by PIN, auto-expires in 30 minutes)
+_LAN_CLIPS: dict[str, list[dict]] = {}
+_LAN_TTL_SECONDS = 1800
+
+
+def _clean_lan_pin(pin: str) -> str:
+    cleaned = "".join(ch for ch in (pin or "1234").strip() if ch.isalnum() or ch in "-_")
+    return (cleaned or "1234")[:24].lower()
+
+
+def _prune_lan_clips(pin_key: str) -> list[dict]:
+    now = time.time()
+    bucket = [it for it in _LAN_CLIPS.get(pin_key, []) if now - it["created_ts"] < _LAN_TTL_SECONDS]
+    _LAN_CLIPS[pin_key] = bucket[-15:]
+    return _LAN_CLIPS[pin_key]
+
+
+@app.post("/api/docs/extract-docx")
+async def api_docs_extract_docx(file: UploadFile = File(...)) -> dict:
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ukuran file .docx maksimal 25 MB.")
+    try:
+        res = await run_in_threadpool(extract_docx_text, raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    res["filename"] = file.filename or "dokumen.docx"
+    return res
+
+
+@app.post("/api/study/outline-pptx")
+async def api_study_outline_pptx(req: OutlinePptxRequest) -> Response:
+    try:
+        pptx_bytes = await run_in_threadpool(
+            build_pptx_from_outline, req.topic, req.sections, req.subtitle, req.theme
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    slug = "".join(ch if ch.isalnum() or ch in "-_ " else "" for ch in req.topic).strip().replace(" ", "-")[:40] or "presentasi"
+    return Response(
+        content=pptx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": _content_disposition(f"{slug}.pptx")},
+    )
+
+
+@app.post("/api/writing/proofread")
+def api_writing_proofread(req: ProofreadRequest) -> dict:
+    try:
+        return proofread_text(
+            text=req.text,
+            language=req.language,
+            use_gemini=req.use_gemini,
+            gemini_api_key=req.gemini_api_key,
+            gemini_tier=req.gemini_tier,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/lan/clips")
+def api_lan_get_clips(pin: str = "1234") -> dict:
+    key = _clean_lan_pin(pin)
+    items = _prune_lan_clips(key)
+    return {"pin": key, "items": list(reversed(items))}
+
+
+@app.post("/api/lan/clips")
+def api_lan_post_clip(req: LanClipCreateRequest) -> dict:
+    key = _clean_lan_pin(req.pin)
+    bucket = _prune_lan_clips(key)
+    item = {
+        "id": uuid.uuid4().hex[:10],
+        "sender": (req.sender or "Perangkat").strip()[:60],
+        "kind": "sync" if req.kind == "sync" else "text",
+        "title": (req.title or ("Sinkron Data MyToolz" if req.kind == "sync" else "Teks Cepat")).strip()[:120],
+        "content": req.content,
+        "size": len(req.content),
+        "created_ts": time.time(),
+    }
+    bucket.append(item)
+    _LAN_CLIPS[key] = bucket[-15:]
+    return {"ok": True, "item": item, "count": len(_LAN_CLIPS[key])}
+
+
+@app.delete("/api/lan/clips/{clip_id}")
+def api_lan_delete_clip(clip_id: str, pin: str = "1234") -> dict:
+    key = _clean_lan_pin(pin)
+    bucket = _prune_lan_clips(key)
+    _LAN_CLIPS[key] = [it for it in bucket if it["id"] != clip_id]
+    return {"ok": True, "count": len(_LAN_CLIPS[key])}
 
 
 @app.post("/api/writing/ai-check")

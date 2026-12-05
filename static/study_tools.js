@@ -1335,6 +1335,7 @@
     let docType = "makalah";
     let lastMarkdown = "";
     let lastTopic = "";
+    let lastSections = [];
 
     qa("#olTypeChips .chip").forEach((chip) => {
       chip.addEventListener("click", () => {
@@ -1363,6 +1364,7 @@
         const data = await res.json();
         lastMarkdown = data.markdown || "";
         lastTopic = data.topic || topic;
+        lastSections = Array.isArray(data.sections) ? data.sections : [];
 
         titleEl.textContent = `📐 ${data.doc_type_label}: ${lastTopic}`;
         engineBadge.textContent = data.engine === "gemini" ? `✨ Gemini (${data.model})` : "Template Akademik Built-in";
@@ -1401,6 +1403,36 @@
       } finally {
         runBtn.disabled = false;
         runBtn.textContent = "📐 Buat Kerangka & Kata Kunci Jurnal";
+      }
+    });
+
+    q("#olDownloadPptxBtn")?.addEventListener("click", async () => {
+      if (!lastTopic || !lastSections.length) return showToast("Buat kerangka terlebih dahulu.", "info");
+      const btn = q("#olDownloadPptxBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Membuat .PPTX...";
+      try {
+        const theme = q("#olPptxTheme")?.value || "indigo";
+        const res = await fetch("/api/study/outline-pptx", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topic: lastTopic,
+            subtitle: `Slide ${docType === "skripsi" ? "Proposal / Skripsi" : "Presentasi"} — MyToolz`,
+            sections: lastSections,
+            theme,
+          }),
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const blob = await res.blob();
+        const fname = filenameFromDisposition(res.headers.get("Content-Disposition"), "presentasi-mytoolz.pptx");
+        triggerDownload(blob, fname);
+        showToast(`Slide PowerPoint berhasil diunduh (${fname})!`, "success");
+      } catch (err) {
+        showToast(err.message || "Gagal membuat file .PPTX.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "📊 Unduh .PPTX";
       }
     });
 

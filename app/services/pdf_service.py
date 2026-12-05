@@ -52,61 +52,40 @@ def merge_pdfs(files: list[tuple[str, bytes]]) -> bytes:
     return output.getvalue()
 
 
-def compress_pdf(pdf_bytes: bytes, level: str = "medium") -> tuple[bytes, dict]:
-    """Compress a PDF by recompressing embedded images and optimizing streams."""
-    preset = COMPRESSION_PRESETS.get(level, COMPRESSION_PRESETS["medium"])
-    original_size = len(pdf_bytes)
-
-    try:
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        if reader.is_encrypted:
-            raise ValueError("File PDF terkunci password dan tidak bisa dikompresi.")
-    except ValueError:
-        raise
-    except Exception as exc:
-        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
-
+def _compress_pdf_pass(pdf_bytes: bytes, max_dim: int, quality: int, strip_metadata: bool) -> tuple[bytes, int]:
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    if reader.is_encrypted:
+        raise ValueError("File PDF terkunci password dan tidak bisa dikompresi.")
     writer = PdfWriter()
     writer.append(reader)
 
-    max_dim = preset["max_dim"]
-    quality = preset["quality"]
-
     for page in writer.pages:
-        # Recompress embedded raster images safely
         try:
             for img_file in page.images:
                 try:
                     pil_img = img_file.image
                     if pil_img is None:
                         continue
-                    # Skip images with transparency/alpha to avoid visual artifacts
                     if pil_img.mode in ("RGBA", "LA") or (
                         pil_img.mode == "P" and "transparency" in pil_img.info
                     ):
                         continue
-
                     if pil_img.mode not in ("RGB", "L"):
                         pil_img = pil_img.convert("RGB")
-
                     if max(pil_img.width, pil_img.height) > max_dim:
                         pil_img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
-
                     img_file.replace(pil_img, quality=quality)
                 except Exception:
-                    # Keep original image if this embedded object cannot be replaced cleanly
                     continue
         except Exception:
             pass
-
         try:
             page.compress_content_streams(level=9)
         except Exception:
             pass
 
-    if preset["strip_metadata"]:
+    if strip_metadata:
         writer.add_metadata({})
-
     try:
         writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
     except Exception:
@@ -114,11 +93,63 @@ def compress_pdf(pdf_bytes: bytes, level: str = "medium") -> tuple[bytes, dict]:
 
     output = io.BytesIO()
     writer.write(output)
-    compressed_bytes = output.getvalue()
+    return output.getvalue(), len(reader.pages)
 
-    # Never return a larger file than the original
-    if len(compressed_bytes) > original_size:
-        compressed_bytes = pdf_bytes
+
+def compress_pdf(
+    pdf_bytes: bytes,
+    level: str = "medium",
+    target_kb: int | None = None,
+) -> tuple[bytes, dict]:
+    """Compress a PDF by recompressing embedded images and optimizing streams (supports optional target_kb)."""
+    preset = COMPRESSION_PRESETS.get(level, COMPRESSION_PRESETS["medium"])
+    original_size = len(pdf_bytes)
+
+    try:
+        probe = PdfReader(io.BytesIO(pdf_bytes))
+        if probe.is_encrypted:
+            raise ValueError("File PDF terkunci password dan tidak bisa dikompresi.")
+        page_count = len(probe.pages)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"File bukan PDF yang valid: {exc}") from exc
+
+    target_bytes = int(target_kb) * 1024 if target_kb and int(target_kb) >= 50 else None
+    target_met = True
+
+    if target_bytes is not None:
+        if original_size <= target_bytes:
+            # Already within target; run one clean lossless/light pass
+            cand, page_count = _compress_pdf_pass(pdf_bytes, 1800, 82, False)
+            compressed_bytes = cand if len(cand) < original_size else pdf_bytes
+            target_met = len(compressed_bytes) <= target_bytes
+        else:
+            # Progressive quality/dimension ladder to hit target_bytes with highest quality possible
+            ladder = [
+                (1600, 75, True),
+                (1300, 62, True),
+                (1050, 48, True),
+                (850, 36, True),
+                (680, 26, True),
+            ]
+            best_bytes = pdf_bytes
+            target_met = False
+            for dim, q, strip in ladder:
+                cand, page_count = _compress_pdf_pass(pdf_bytes, dim, q, strip)
+                if len(cand) < len(best_bytes):
+                    best_bytes = cand
+                if len(cand) <= target_bytes:
+                    best_bytes = cand
+                    target_met = True
+                    break
+            compressed_bytes = best_bytes
+    else:
+        compressed_bytes, page_count = _compress_pdf_pass(
+            pdf_bytes, preset["max_dim"], preset["quality"], preset["strip_metadata"]
+        )
+        if len(compressed_bytes) > original_size:
+            compressed_bytes = pdf_bytes
 
     compressed_size = len(compressed_bytes)
     saved_bytes = max(0, original_size - compressed_size)
@@ -129,8 +160,10 @@ def compress_pdf(pdf_bytes: bytes, level: str = "medium") -> tuple[bytes, dict]:
         "compressed_size": compressed_size,
         "saved_bytes": saved_bytes,
         "saved_percent": saved_percent,
-        "page_count": len(reader.pages),
-        "level": level if level in COMPRESSION_PRESETS else "medium",
+        "page_count": page_count,
+        "level": f"target-{target_kb}kb" if target_bytes else (level if level in COMPRESSION_PRESETS else "medium"),
+        "target_kb": target_kb if target_bytes else None,
+        "target_met": target_met,
     }
     return compressed_bytes, stats
 
