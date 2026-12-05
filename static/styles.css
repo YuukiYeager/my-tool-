@@ -608,6 +608,7 @@ body.modal-open {
   box-shadow: var(--shadow);
   min-width: 0;
   max-width: 100%;
+  overflow-x: clip;
 }
 
 .card h3 {
@@ -631,6 +632,23 @@ body.modal-open {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  margin-top: 14px;
+}
+
+.two-col-tight:first-child {
+  margin-top: 0;
+}
+
+.two-col > *,
+.two-col-tight > *,
+.three-col > *,
+.stats-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.two-col-tight > .form-group {
+  margin-top: 0;
 }
 
 .three-col {
@@ -745,6 +763,8 @@ body.modal-open {
 /* Forms & Buttons */
 .form-group {
   margin-top: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-label {
@@ -755,7 +775,10 @@ body.modal-open {
 }
 
 .input {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 10px 13px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
@@ -765,6 +788,54 @@ body.modal-open {
   font-size: 0.92rem;
   outline: none;
   transition: border-color 0.15s;
+}
+
+select.input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 44px;
+  line-height: 1.25;
+  padding-right: 34px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 15px 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+select.input[style*="padding"] {
+  min-height: 0;
+  padding-right: 28px !important;
+  background-position: right 7px center;
+  background-size: 13px 13px;
+}
+
+input[type="date"].input,
+input[type="time"].input,
+input[type="datetime-local"].input {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  height: 44px;
+  line-height: 1.25;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+  overflow: hidden;
+}
+
+input[type="date"].input::-webkit-date-and-time-value,
+input[type="time"].input::-webkit-date-and-time-value,
+input[type="datetime-local"].input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+  min-height: 1.25em;
 }
 
 .input:focus {
@@ -1156,13 +1227,13 @@ body.modal-open {
 /* GPA & Stats */
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
 
 .stats-row.four {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .stat-card {
@@ -1668,9 +1739,14 @@ body.modal-open {
 
 .para-controls-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
   gap: 12px;
   align-items: end;
+}
+
+.para-controls-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .para-action-btns {
@@ -2049,7 +2125,7 @@ body.modal-open {
 
 @media (max-width: 680px) {
   .mobile-access-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2202,7 +2278,7 @@ body.modal-open {
   .media-preview,
   .segmented,
   .para-controls-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .stats-row.four {
@@ -2362,7 +2438,19 @@ body.modal-open {
   .two-col-tight,
   .ai-indicators-grid,
   .writing-mini-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scan-options-row > .form-group,
+  .ol-options-row > .form-group {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+    width: 100%;
+  }
+
+  .writing-gemini-row .input {
+    min-width: 0;
+    width: 100%;
   }
 
   .stats-row {
@@ -2388,12 +2476,17 @@ body.modal-open {
   }
 
   .course-row {
-    grid-template-columns: 1fr 1fr 40px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
     gap: 8px;
     padding: 10px;
     border-radius: var(--radius-sm);
     background: var(--bg);
     border: 1px solid var(--border);
+  }
+
+  .course-row > * {
+    min-width: 0;
+    width: 100%;
   }
 
   .course-row > :first-child {
@@ -2414,7 +2507,7 @@ body.modal-open {
   .url-row-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -2486,12 +2579,16 @@ body.modal-open {
     grid-column: 1 / -1;
   }
 
-  /* Prevent iOS Safari zoom-in on form focus */
+  /* Prevent iOS Safari zoom-in on form focus & unify control height */
   .input,
   select.input,
   textarea.input,
   .search-box input {
     font-size: 16px;
+  }
+
+  select.input {
+    min-height: 44px;
   }
 
   .modal-backdrop {
@@ -2517,7 +2614,7 @@ body.modal-open {
 /* Very Small Phones (<= 390px) */
 @media (max-width: 390px) {
   .tool-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .hero-actions .btn {
@@ -3031,22 +3128,22 @@ body.sidebar-open .scroll-top-btn {
     transform: scale(0.94);
   }
 
-  /* Centered compact pill arrow right above the bottom navbar */
+  /* Compact pill arrow tucked on the bottom-right above the bottom navbar */
   .scroll-top-btn {
-    left: 50%;
-    right: auto;
-    width: 46px;
-    height: 32px;
-    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-    transform: translate(-50%, 10px) scale(0.9);
+    left: auto;
+    right: 14px;
+    width: 38px;
+    height: 38px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(10px) scale(0.9);
   }
 
   .scroll-top-btn.is-visible {
-    transform: translate(-50%, 0) scale(1);
+    transform: translateY(0) scale(1);
   }
 
   .scroll-top-btn:active {
-    transform: translate(-50%, 0) scale(0.92);
+    transform: scale(0.92);
   }
 
   .bottom-nav.is-hidden ~ .scroll-top-btn {
@@ -3335,7 +3432,7 @@ body.sidebar-open .scroll-top-btn {
 
 @media (max-width: 900px) {
   .notes-workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .notes-list {
@@ -3515,6 +3612,8 @@ body.sidebar-open .scroll-top-btn {
   border-radius: var(--radius-sm);
   padding: 14px;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .fc-box h4 {
@@ -3945,6 +4044,8 @@ body.sidebar-open .scroll-top-btn {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cd-card-top {
@@ -3952,12 +4053,21 @@ body.sidebar-open .scroll-top-btn {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .cd-prog-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cd-prog-row input[type="range"] {
+  min-width: 120px;
+  max-width: 100%;
 }
 
 .cd-timer-grid {
@@ -3982,6 +4092,7 @@ body.sidebar-open .scroll-top-btn {
   border-radius: 8px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
+  min-width: 0;
 }
 
 .cd-unit strong {
@@ -4275,17 +4386,29 @@ body.sidebar-open .scroll-top-btn {
 /* LaTeX Preview Box */
 .latex-preview-box {
   min-height: 180px;
-  padding: 24px 16px;
+  padding: 20px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   overflow-x: auto;
+  overflow-y: hidden;
   text-align: center;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.latex-preview-box .katex-display {
+  margin: 0 !important;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px;
 }
 
 .latex-preview-box.bg-checker {
-  background: repeating-conic-gradient(rgba(148, 163, 184, 0.2) 0% 25%, #f8fafc 0% 50%) 50% / 16px 16px;
+  background: repeating-conic-gradient(#cbd5e1 0% 25%, #f1f5f9 0% 50%) 50% / 16px 16px;
 }
 
 /* Attendance Tracker Cards */
@@ -4353,6 +4476,14 @@ body.sidebar-open .scroll-top-btn {
 
   .doc-paper-preview {
     padding: 14px;
+  }
+
+  .latex-preview-box {
+    padding: 16px 10px;
+  }
+
+  .latex-preview-box .katex {
+    font-size: clamp(0.9rem, 4.1vw, 1.12rem);
   }
 }
 
@@ -4440,6 +4571,6 @@ body.sidebar-open .scroll-top-btn {
 
 @media (max-width: 480px) {
   .today-agenda-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,13 +1,13 @@
 /* MyToolz PWA Service Worker — Fast Repeat Opens & Stale-While-Revalidate */
-const CACHE_NAME = "mytoolz-v7.2.0";
+const CACHE_NAME = "mytoolz-v7.2.2";
 const APP_SHELL = [
   "/",
-  "/static/styles.css?v=7.2.0",
-  "/static/preview.js?v=7.2.0",
-  "/static/app.js?v=7.2.0",
-  "/static/study_tools.js?v=7.2.0",
-  "/static/extra_tools.js?v=7.2.0",
-  "/static/plus_tools.js?v=7.2.0",
+  "/static/styles.css?v=7.2.2",
+  "/static/preview.js?v=7.2.2",
+  "/static/app.js?v=7.2.2",
+  "/static/study_tools.js?v=7.2.2",
+  "/static/extra_tools.js?v=7.2.2",
+  "/static/plus_tools.js?v=7.2.2",
   "/static/manifest.json",
   "/static/mytool-icon-192.png",
 ];

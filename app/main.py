@@ -176,7 +176,7 @@ async def health() -> dict:
     return {
         "status": "ok",
         "app": "MyToolz — Student Utility Hub",
-        "version": "7.2.0",
+        "version": "7.2.2",
         "ffmpeg_available": has_ffmpeg(),
         "deno_available": bool(js_runtimes),
         "js_runtimes": js_runtimes,
